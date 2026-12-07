@@ -1,0 +1,1189 @@
+<script setup>
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+
+const props = defineProps({
+  api: { type: Object, default: () => ({}) },
+})
+
+const loading = ref(false)
+const error = ref('')
+const message = ref('')
+function formatRunTime(value) {
+  if (!value) return ''
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return ''
+  const parts = Object.fromEntries(new Intl.DateTimeFormat('en-US', {
+    timeZone: 'Asia/Shanghai', year: 'numeric', month: 'numeric', day: 'numeric',
+    hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+  }).formatToParts(date).map(part => [part.type, part.value]))
+  return `${parts.year}.${parts.month}.${parts.day} ${parts.hour}:${parts.minute}`
+}
+function formatLogTime(value) {
+  if (!value) return ''
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return ''
+  const parts = Object.fromEntries(new Intl.DateTimeFormat('en-US', {
+    timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+  }).formatToParts(date).map(part => [part.type, part.value]))
+  return `${parts.year}-${parts.month}-${parts.day} ${parts.hour}:${parts.minute}`
+}
+const accessReady = ref(false)
+const accessPassword = ref('')
+const accessToken = ref('')
+const accessTokenKey = 'smartmoviepush_access_token'
+const activePage = ref('random')
+const pageRoot = ref(null)
+function switchPage(page) {
+  activePage.value = page
+  nextTick(() => {
+    let node = (pageRoot.value?.$el || pageRoot.value)?.parentElement
+    while (node && node !== document.body) {
+      const style = window.getComputedStyle(node)
+      if (/(auto|scroll)/.test(style.overflowY) && node.scrollHeight > node.clientHeight + 2) node.scrollTop = 0
+      node = node.parentElement
+    }
+  })
+}
+const dialog = ref('')
+const dialogSource = ref('all')
+const dialogOpen = computed({
+  get: () => Boolean(dialog.value),
+  set: value => { if (!value) dialog.value = '' },
+})
+const queueSearch = ref('')
+const noResourceSearch = ref('')
+const noResourceSelected = ref([])
+const historySearch = ref('')
+const historyPeriod = ref('all')
+const historyDate = ref('')
+const historyStatus = ref('all')
+const historyPage = ref(1)
+const historyPageSize = ref(100)
+const historySource = ref('all')
+const historyBusy = ref(false)
+const historyView = ref({ dates: [], items: [], total: 0, page: 1 })
+const monthlyForm = ref({ task_id: '', year: new Date().getFullYear(), month: 0, min_score: 7, min_votes: 50 })
+const monthlyView = ref({ task: {}, items: [], counts: {}, total: 0, page: 1 })
+const monthlyTaskId = ref('')
+const monthlyArchiveKey = ref('')
+const monthlyArchiveYear = ref(0)
+const monthlyArchiveMonth = ref(0)
+const archiveYear = ref(new Date().getFullYear())
+const archiveYearOptions = Array.from({ length: new Date().getFullYear() - 1899 }, (_, index) => new Date().getFullYear() - index)
+const monthlySearch = ref('')
+const monthlyStatus = ref('all')
+const monthlyPage = ref(1)
+const monthlyPageSize = ref(20)
+const monthlyMinScore = ref(7)
+const annualReleaseMonth = ref(0)
+const annualCategory = ref('all')
+const monthlyEditMode = ref(false)
+const monthlySelected = ref([])
+const monthlyBusy = ref(false)
+const monthlyStatusOptions = [
+  { title: '全部', value: 'all', color: 'primary' },
+  { title: '只看未下载', value: 'not_downloaded', color: 'info' },
+  { title: '候选', value: 'candidate', color: 'info' },
+  { title: '等候下载', value: 'queued', color: 'warning' },
+  { title: '无资源', value: 'no_resource', color: 'warning' },
+  { title: '正在下载', value: 'downloading', color: 'info' },
+  { title: '未下载完成', value: 'unfinished', color: 'secondary' },
+  { title: '待入库', value: 'awaiting_library', color: 'info' },
+  { title: '已整理', value: 'organized', color: 'warning' },
+  { title: '已整理未入库', value: 'organized_not_ingested', color: 'error' },
+  { title: 'Emby 已入库', value: 'emby_all', color: 'success' },
+  { title: '已推送', value: 'pushed', color: 'primary' },
+  { title: '不再推送', value: 'suppressed', color: 'error' },
+]
+const monthlyStatusMeta = Object.fromEntries(monthlyStatusOptions.map(item => [item.value, item]))
+function monthlyStatusLabel(item) {
+  if (item.status === 'queued') return item.queue_source === 'annual' ? '已在年度下载队列' : '已在随机下载队列'
+  if (item.status === 'no_resource') return '连续 3 次未找到资源'
+  if (item.status === 'downloading') return item.download_source === 'annual' ? '年度正在下载' : item.download_source === 'random' ? '随机正在下载' : '其他方式正在下载'
+  if (item.status === 'emby_ingested') return 'Emby 已入库'
+  if (item.status === 'library') return 'Emby 已入库（其他来源）'
+  return monthlyStatusMeta[item.status]?.title || item.status
+}
+function monthlyStatusColor(item) {
+  return ['emby_ingested', 'library'].includes(item.status) ? 'success' : monthlyStatusMeta[item.status]?.color || 'secondary'
+}
+const annualEntry = computed(() => {
+  const year = Number(archiveYear.value)
+  const archives = (state.value.monthly_archives || []).filter(item => Number(item.year) === year && Number(item.month) === 0)
+  const tasks = (state.value.monthly_tasks || []).filter(item => Number(item.year) === year && Number(item.month) === 0)
+  const latest = archives.reduce((current, item) => !current || String(item.scanned_at || '') > String(current.scanned_at || '') ? item : current, null)
+  const scanTask = tasks.find(item => item.scan_state === 'running') || tasks.find(item => item.scan_state === 'pending')
+  const failedTask = scanTask ? null : tasks.find(item => item.scan_state === 'error')
+  return { year, month: 0, latest, tasks, scanTask, failedTask, minimum: latest?.min_score ?? 7,
+    scans: archives.reduce((total, item) => total + Number(item.scan_count || 1), 0),
+    movies: Number(latest?.month_candidate_count || latest?.candidate_count || 0) }
+})
+const yearScanBadges = computed(() => {
+  const badges = new Map()
+  for (const archive of state.value.monthly_archives || []) {
+    if (Number(archive.month) !== 0) continue
+    const year = Number(archive.year)
+    const badge = badges.get(year) || { scans: 0, status: '' }
+    badge.scans += Number(archive.scan_count || 1)
+    badges.set(year, badge)
+  }
+  for (const task of state.value.monthly_tasks || []) {
+    if (Number(task.month) !== 0) continue
+    const year = Number(task.year)
+    const badge = badges.get(year) || { scans: 0, status: '' }
+    if (task.scan_state === 'running' || (task.scan_state === 'pending' && badge.status !== 'running') || (task.scan_state === 'error' && !badge.status)) badge.status = task.scan_state
+    badges.set(year, badge)
+  }
+  return badges
+})
+function yearScanBadge(year) {
+  const badge = yearScanBadges.value.get(Number(year)) || { scans: 0, status: '' }
+  if (badge.status === 'running') return { text: `正在扫第 ${badge.scans + 1} 次`, color: 'info' }
+  if (badge.status === 'pending') return { text: `等待第 ${badge.scans + 1} 次`, color: 'warning' }
+  if (badge.status === 'error') return { text: badge.scans ? `扫描失败 · 已扫 ${badge.scans} 次` : '扫描失败', color: 'error' }
+  return badge.scans ? { text: `已扫 ${badge.scans} 次`, color: 'success' } : { text: '未扫描', color: 'secondary' }
+}
+const selectedMonthTasks = computed(() => (state.value.monthly_tasks || []).filter(item =>
+  Number(item.year) === Number(monthlyArchiveYear.value || monthlyView.value.task?.year)
+  && Number(item.month) === Number(monthlyArchiveMonth.value || monthlyView.value.task?.month)))
+const monthlyCanDownload = item => ['candidate', 'pushed'].includes(item.status)
+function selectMonthlyPage() {
+  const values = new Set(monthlySelected.value)
+  for (const item of monthlyView.value.items || []) {
+    if (!monthlyCanDownload(item)) continue
+    const id = String(item.tmdb_id)
+    values.add(id)
+  }
+  monthlySelected.value = [...values]
+}
+function toggleMonthlyMovie(item, checked) {
+  const id = String(item.tmdb_id)
+  monthlySelected.value = checked
+    ? [...new Set([...monthlySelected.value, id])]
+    : monthlySelected.value.filter(value => value !== id)
+}
+const posterUrl = path => typeof path === 'string' && /^\/[a-zA-Z0-9_./-]+$/.test(path) ? `https://image.tmdb.org/t/p/w342${path}` : ''
+const movieTitle = item => item.display_title || item.title || `TMDB ${item.tmdb_id}`
+const historyPeriodOptions = [
+  { title: '全部记录', value: 'all' },
+  { title: '今天', value: 'today' },
+  { title: '昨天', value: 'yesterday' },
+  { title: '本周', value: 'week' },
+  { title: '本月', value: 'month' },
+  { title: '上个月', value: 'last_month' },
+  { title: '今年', value: 'year' },
+  { title: '指定日期', value: 'date' },
+]
+const historyStatusOptions = [
+  { title: '全部', value: 'all', color: 'primary' },
+  { title: 'Emby 已入库', value: 'emby_ingested', color: 'success' },
+  { title: '待入库', value: 'awaiting_library', color: 'info' },
+  { title: '未下载完成', value: 'unfinished', color: 'secondary' },
+  { title: '已整理', value: 'organized', color: 'warning' },
+  { title: '整理失败', value: 'organize_failed', color: 'error' },
+  { title: '已整理未入库', value: 'organized_not_ingested', color: 'error' },
+]
+const historyStatusMeta = Object.fromEntries(historyStatusOptions.map(item => [item.value, item]))
+const historyDateOptions = computed(() => [
+  { title: '全部日期', value: '' },
+  ...(historyView.value.dates || []).map(date => ({ title: date, value: date })),
+])
+const suppressedSearch = ref('')
+const logSearch = ref('')
+const logSource = ref('random')
+const logsRefreshing = ref(false)
+const logsRefreshedAt = ref('')
+const pageSizes = [20, 50, 100]
+const annualLogCategories = new Set(['年度下载', '年度筛选'])
+function isAnnualLog(item) { return annualLogCategories.has(item.category) }
+const randomLogs = computed(() => (state.value.logs || []).filter(item => !isAnnualLog(item)))
+const annualLogs = computed(() => (state.value.logs || []).filter(isAnnualLog))
+const visibleLogs = computed(() => logSource.value === 'annual' ? annualLogs.value : randomLogs.value)
+const latestRandomLog = computed(() => randomLogs.value[0])
+const latestAnnualLog = computed(() => annualLogs.value[0])
+function logPreview(message) {
+  const singleLine = String(message || '').replace(/\s+/g, ' ').trim()
+  return singleLine.length > 180 ? `${singleLine.slice(0, 180)}…` : singleLine
+}
+async function refreshLogs() {
+  logsRefreshing.value = true
+  try {
+    if (await loadStatus(true)) logsRefreshedAt.value = new Date().toLocaleTimeString('zh-CN', { hour12: false })
+  } finally {
+    logsRefreshing.value = false
+  }
+}
+async function openLogs(source = 'random') {
+  logSource.value = source
+  logSearch.value = ''
+  dialog.value = 'logs'
+  await refreshLogs()
+}
+async function loadHistory() {
+  if (!accessToken.value) return
+  historyBusy.value = true
+  try {
+    const response = await props.api.post('plugin/SmartMoviePush/secure_history', {
+      access_token: accessToken.value,
+      period: historyPeriod.value,
+      date: historyDate.value,
+      status: historyStatus.value,
+      search: historySearch.value,
+      page: historyPage.value,
+      page_size: historyPageSize.value,
+      source: historySource.value,
+    })
+    const body = envelope(response)
+    if (body?.locked) { lockLocally(); return }
+    if (body?.success === false) { error.value = body?.message || '加载下载记录失败'; return }
+    historyView.value = unwrap(response)
+    historyPage.value = historyView.value.page || 1
+  } catch (err) {
+    error.value = err?.message || '加载下载记录失败'
+  } finally {
+    historyBusy.value = false
+  }
+}
+async function openHistory(source = 'all') {
+  historySource.value = source
+  historyPeriod.value = 'all'
+  historyStatus.value = 'all'
+  historyPage.value = 1
+  dialog.value = 'history'
+  await loadHistory()
+}
+function openActive(source = 'all') {
+  dialogSource.value = source
+  dialog.value = 'active'
+  loadStatus(true)
+}
+function openQueue(source = 'all') {
+  dialogSource.value = source
+  queueSearch.value = ''
+  dialog.value = 'queue'
+  loadStatus(true)
+}
+function openNoResource(source = 'all') {
+  dialogSource.value = source
+  noResourceSearch.value = ''
+  noResourceSelected.value = []
+  dialog.value = 'no_resource'
+  loadStatus(true)
+}
+async function loadMonthly(refreshLibrary = false) {
+  if (!accessToken.value || (!monthlyTaskId.value && !monthlyArchiveKey.value && !monthlyArchiveYear.value)) return
+  monthlyBusy.value = true
+  try {
+    const response = await props.api.post('plugin/SmartMoviePush/secure_monthly', {
+      access_token: accessToken.value, task_id: monthlyTaskId.value,
+      archive_key: monthlyArchiveKey.value,
+      archive_year: monthlyArchiveYear.value, archive_month: monthlyArchiveMonth.value,
+      page: monthlyPage.value, search: monthlySearch.value, status: monthlyStatus.value,
+      page_size: monthlyPageSize.value, min_score: monthlyMinScore.value,
+      release_month: annualReleaseMonth.value, category: annualCategory.value,
+      refresh_library: refreshLibrary,
+    })
+    const body = envelope(response)
+    if (body?.locked) { lockLocally(); return }
+    if (body?.success === false) { error.value = body?.message || '加载月份名单失败'; return }
+    monthlyView.value = unwrap(response)
+    monthlyPage.value = monthlyView.value.page || 1
+  } catch (err) {
+    error.value = err?.message || '加载月份名单失败'
+  } finally {
+    monthlyBusy.value = false
+  }
+}
+async function openMonthly(task) {
+  monthlyTaskId.value = task.id
+  monthlyArchiveKey.value = (state.value.monthly_archives || []).some(item => item.scan_key === task.scan_key) ? task.scan_key : ''
+  monthlyArchiveYear.value = 0
+  monthlyArchiveMonth.value = 0
+  monthlyPage.value = 1
+  monthlyMinScore.value = Math.max(7, Number(task.min_score || 0))
+  monthlySelected.value = []
+  monthlySearch.value = ''
+  monthlyStatus.value = 'all'
+  dialog.value = 'monthly'
+  await loadMonthly()
+}
+async function openMonthlyArchive(archive) {
+  monthlyTaskId.value = archive.latest ? '' : archive.tasks?.[0]?.id || ''
+  monthlyArchiveKey.value = ''
+  monthlyArchiveYear.value = archive.latest ? Number(archive.year) : 0
+  monthlyArchiveMonth.value = archive.latest ? Number(archive.month) : 0
+  monthlyEditMode.value = !archive.latest && !archive.tasks?.length
+  monthlyForm.value = { task_id: archive.tasks?.[0]?.id || '', year: Number(archive.year),
+    month: Number(archive.month), min_score: Number(archive.tasks?.[0]?.min_score ?? 7),
+    min_votes: Number(archive.tasks?.[0]?.min_votes ?? 50) }
+  monthlyView.value = { task: { year: archive.year, month: archive.month }, items: [], counts: {}, total: 0, page: 1 }
+  monthlyPage.value = 1
+  monthlyMinScore.value = Number(archive.minimum ?? 7)
+  annualReleaseMonth.value = 0
+  annualCategory.value = 'all'
+  monthlySelected.value = []
+  monthlySearch.value = ''
+  monthlyStatus.value = 'all'
+  dialog.value = 'monthly'
+  if (archive.latest || archive.tasks?.length) await loadMonthly()
+}
+async function downloadMonthlySelected() {
+  if (!monthlySelected.value.length) return
+  const selections = monthlySelected.value.map(tmdb_id => ({ tmdb_id }))
+  await runAction('monthly_batch_download', {
+    year: monthlyArchiveYear.value, month: monthlyArchiveMonth.value, selections,
+  })
+  if (!error.value) monthlySelected.value = []
+  await Promise.all([loadMonthly(), loadStatus(true)])
+}
+function editMonthly(task) {
+  monthlyForm.value = { task_id: task.id, year: task.year, month: task.month, min_score: task.min_score,
+    min_votes: task.min_votes ?? 50 }
+  monthlyEditMode.value = true
+}
+function resetMonthlyForm() {
+  monthlyForm.value = { task_id: '', year: new Date().getFullYear(), month: 0, min_score: 7, min_votes: 50 }
+}
+async function saveMonthly() {
+  const form = { ...monthlyForm.value }
+  await runAction('monthly_save', form)
+  if (!error.value) {
+    monthlyEditMode.value = false
+    const task = (state.value.monthly_tasks || []).find(item => Number(item.year) === Number(form.year) && Number(item.month) === Number(form.month))
+    if (task) monthlyTaskId.value = task.id
+    await loadMonthly()
+  }
+}
+let monthlySearchTimer
+watch(monthlySearch, () => {
+  window.clearTimeout(monthlySearchTimer)
+  if (dialog.value === 'monthly') {
+    monthlyPage.value = 1
+    monthlySearchTimer = window.setTimeout(loadMonthly, 300)
+  }
+})
+watch(monthlyStatus, () => {
+  if (dialog.value === 'monthly') { monthlyPage.value = 1; loadMonthly() }
+})
+watch([annualReleaseMonth, annualCategory], () => {
+  if (dialog.value === 'monthly' && Number(monthlyArchiveMonth.value) === 0 && monthlyArchiveYear.value) {
+    monthlyPage.value = 1
+    loadMonthly()
+  }
+})
+let historySearchTimer
+watch(historySearch, () => {
+  window.clearTimeout(historySearchTimer)
+  if (dialog.value === 'history') {
+    historyPage.value = 1
+    historySearchTimer = window.setTimeout(loadHistory, 300)
+  }
+})
+watch([historyPeriod, historyDate, historyStatus, historyPageSize], () => {
+  if (historyPeriod.value === 'date' && !historyDate.value) {
+    historyDate.value = historyView.value.dates?.[0] || ''
+    if (!historyDate.value) return
+  }
+  if (dialog.value === 'history') { historyPage.value = 1; loadHistory() }
+})
+async function changeHistoryPage(delta) {
+  historyPage.value += delta
+  await loadHistory()
+}
+const state = ref({
+  summary: {}, queue: [], no_resource: [], resource_recheck: {}, history: [], suppressed: [], logs: [],
+  monthly_tasks: [], monthly_archives: [],
+  telegram: { source: '', admins_override: '', chat_id_override: '', sources: [] },
+  disk_guard: { enabled: true, active: false, free_gb: 0, threshold_gb: 300, recover_gb: 350, waiting: [] },
+})
+const telegramForm = ref({ source: '', admins_override: '', chat_id_override: '' })
+const diskForm = ref({ disk_guard_enabled: true, disk_guard_path: '/home', disk_guard_threshold_gb: 300, disk_guard_recover_gb: 350 })
+const pushForm = ref({ limit: 20, test_limit: 2, max_active_downloads: 20, max_searches: 80, min_seeders: 10, site_ids: [], min_score: 6 })
+const controlForm = ref({ enabled: true, auto_push: false, auto_download: false, random_download_enabled: true, push_interval_minutes: 60 })
+const annualDispatchForm = ref({ annual_dispatch_count: 5, annual_max_active_downloads: 5 })
+const intervalItems = [30, 60, 120, 180, 240, 300].map(value => ({ title: `${value} 分钟`, value }))
+const downloadModeItems = [
+  { title: '自动下载', value: true },
+  { title: '手动确认', value: false },
+]
+
+const unwrap = response => response?.data?.data ?? response?.data ?? response
+const envelope = response => (response?.success !== undefined ? response : (response?.data ?? response))
+
+function applyState(data, syncForms = true) {
+  if (!data) return
+  state.value = data
+  if (!syncForms) return
+  telegramForm.value = {
+    source: data.telegram?.source || '',
+    admins_override: data.telegram?.admins_override || '',
+    chat_id_override: data.telegram?.chat_id_override || '',
+  }
+  diskForm.value = {
+    disk_guard_enabled: data.disk_guard?.enabled !== false,
+    disk_guard_path: data.disk_guard?.path || '/home',
+    disk_guard_threshold_gb: data.disk_guard?.threshold_gb || 300,
+    disk_guard_recover_gb: data.disk_guard?.recover_gb || 350,
+  }
+  pushForm.value = {
+    limit: data.summary?.limit || 20,
+    test_limit: data.summary?.test_limit || 2,
+    max_active_downloads: data.summary?.max_active_downloads || 20,
+    max_searches: data.summary?.max_searches || 80,
+    min_seeders: data.summary?.min_seeders ?? 10,
+    site_ids: data.summary?.site_ids || [],
+    min_score: data.summary?.min_score ?? 6,
+  }
+  controlForm.value = {
+    enabled: data.summary?.enabled !== false,
+    auto_push: Boolean(data.summary?.auto_push),
+    auto_download: Boolean(data.summary?.auto_download),
+    random_download_enabled: data.summary?.random_download_enabled !== false,
+    push_interval_minutes: data.summary?.push_interval_minutes || 60,
+  }
+  annualDispatchForm.value = {
+    annual_dispatch_count: data.summary?.annual_dispatch_count || 5,
+    annual_max_active_downloads: data.summary?.annual_max_active_downloads || 5,
+  }
+}
+
+async function loadStatus(silent = false) {
+  if (!accessToken.value) return
+  if (!silent) loading.value = true
+  if (!silent) error.value = ''
+  try {
+    const response = await props.api.post('plugin/SmartMoviePush/secure_status', { access_token: accessToken.value })
+    const body = envelope(response)
+    if (body?.locked || body?.success === false) {
+      lockLocally()
+      return false
+    }
+    applyState(unwrap(response), !silent)
+    return true
+  } catch (err) {
+    error.value = err?.message || '加载失败'
+    return false
+  } finally {
+    if (!silent) loading.value = false
+  }
+}
+
+async function runAction(action, extra = {}) {
+  loading.value = true
+  error.value = ''
+  message.value = ''
+  try {
+    const response = await props.api.post('plugin/SmartMoviePush/ui_action', { action, ...extra, access_token: accessToken.value })
+    const body = envelope(response)
+    if (body?.locked) { lockLocally(); return }
+    if (body?.success === false) error.value = body?.message || '操作失败'
+    else message.value = body?.message || '操作完成'
+    applyState(body?.data)
+  } catch (err) {
+    error.value = err?.message || '操作失败'
+  } finally {
+    loading.value = false
+  }
+}
+
+async function saveTelegram() {
+  loading.value = true
+  error.value = ''
+  message.value = ''
+  try {
+    const response = await props.api.post('plugin/SmartMoviePush/ui_config', { ...telegramForm.value, access_token: accessToken.value })
+    const body = envelope(response)
+    if (body?.locked) { lockLocally(); return }
+    if (body?.success === false) { error.value = body?.message || '保存失败'; return }
+    if (body?.warning) error.value = body?.message || body.warning
+    else message.value = body?.message || 'Telegram 设置已保存'
+    applyState(body?.data)
+  } catch (err) {
+    error.value = err?.message || '保存失败'
+  } finally {
+    loading.value = false
+  }
+}
+
+async function saveControlSettings(extra = {}) {
+  Object.assign(controlForm.value, extra)
+  loading.value = true
+  error.value = ''
+  message.value = ''
+  try {
+    const response = await props.api.post('plugin/SmartMoviePush/ui_config', { ...extra, access_token: accessToken.value })
+    const body = envelope(response)
+    if (body?.locked) { lockLocally(); return }
+    if (body?.success === false) { error.value = body?.message || '保存失败'; return }
+    message.value = body?.message || '控制设置已保存'
+    applyState(body?.data)
+  } catch (err) {
+    error.value = err?.message || '保存失败'
+  } finally {
+    loading.value = false
+  }
+}
+
+async function saveDiskGuard() {
+  loading.value = true
+  error.value = ''
+  message.value = ''
+  try {
+    const response = await props.api.post('plugin/SmartMoviePush/ui_config', { ...diskForm.value, access_token: accessToken.value })
+    const body = envelope(response)
+    if (body?.locked) { lockLocally(); return }
+    if (body?.success === false) { error.value = body?.message || '保存失败'; return }
+    message.value = body?.message || '硬盘保护设置已保存'
+    applyState(body?.data)
+  } catch (err) {
+    error.value = err?.message || '保存失败'
+  } finally {
+    loading.value = false
+  }
+}
+
+async function savePushSettings() {
+  loading.value = true
+  error.value = ''
+  message.value = ''
+  try {
+    const response = await props.api.post('plugin/SmartMoviePush/ui_config', { ...pushForm.value, access_token: accessToken.value })
+    const body = envelope(response)
+    if (body?.locked) { lockLocally(); return }
+    if (body?.success === false) { error.value = body?.message || '保存失败'; return }
+    message.value = body?.message || '推送与下载设置已保存'
+    applyState(body?.data)
+  } catch (err) {
+    error.value = err?.message || '保存失败'
+  } finally {
+    loading.value = false
+  }
+}
+
+async function saveAnnualDispatchSettings() {
+  loading.value = true
+  error.value = ''
+  message.value = ''
+  try {
+    const response = await props.api.post('plugin/SmartMoviePush/ui_config', { ...annualDispatchForm.value, access_token: accessToken.value })
+    const body = envelope(response)
+    if (body?.locked) { lockLocally(); return }
+    if (body?.success === false) { error.value = body?.message || '保存失败'; return }
+    message.value = '年度推送设置已保存'
+    applyState(body?.data)
+  } catch (err) {
+    error.value = err?.message || '保存失败'
+  } finally {
+    loading.value = false
+  }
+}
+
+async function triggerAnnualDispatch(action) {
+  await saveAnnualDispatchSettings()
+  if (!error.value) await runAction(action)
+}
+
+const summary = computed(() => state.value.summary || {})
+const annualActiveItems = computed(() => (summary.value.active_download_items || []).filter(item => item.source === 'annual'))
+const nonAnnualActiveItems = computed(() => (summary.value.active_download_items || []).filter(item => item.source !== 'annual'))
+const annualQueueItems = computed(() => (state.value.queue || []).filter(item => item.source === 'annual'))
+const nonAnnualQueueItems = computed(() => (state.value.queue || []).filter(item => item.source !== 'annual'))
+const visibleActiveItems = computed(() => dialogSource.value === 'annual' ? annualActiveItems.value : dialogSource.value === 'non_annual' ? nonAnnualActiveItems.value : (summary.value.active_download_items || []))
+const visibleQueueItems = computed(() => dialogSource.value === 'annual' ? annualQueueItems.value : dialogSource.value === 'non_annual' ? nonAnnualQueueItems.value : (state.value.queue || []))
+const annualNoResourceItems = computed(() => (state.value.no_resource || []).filter(item => item.source === 'annual'))
+const nonAnnualNoResourceItems = computed(() => (state.value.no_resource || []).filter(item => item.source !== 'annual'))
+const visibleNoResourceItems = computed(() => dialogSource.value === 'annual' ? annualNoResourceItems.value : dialogSource.value === 'non_annual' ? nonAnnualNoResourceItems.value : (state.value.no_resource || []))
+const diskGuard = computed(() => state.value.disk_guard || {})
+const queueHeaders = [
+  { title: '影片', key: 'title' },
+  { title: '加入时间', key: 'created_at', width: 180 },
+  { title: '重试', key: 'attempts', width: 80 },
+  { title: '操作', key: 'actions', sortable: false, width: 120 },
+]
+const noResourceHeaders = [
+  { title: '影片', key: 'title' },
+  { title: '来源', key: 'source', width: 90 },
+  { title: '无资源次数', key: 'resource_misses', width: 110 },
+  { title: '最近检查', key: 'last_resource_check', width: 180 },
+  { title: '操作', key: 'actions', sortable: false, width: 110 },
+]
+const historyHeaders = [
+  { title: '影片', key: 'title' },
+  { title: '提交时间', key: 'submitted_at', width: 190 },
+  { title: '下载完成', key: 'download_completed_at', width: 190 },
+  { title: '整理 / 入库', key: 'result', width: 190 },
+]
+const suppressedHeaders = [
+  { title: '影片', key: 'title' },
+  { title: '加入时间', key: 'added_at', width: 190 },
+  { title: '操作', key: 'actions', sortable: false, width: 120 },
+]
+const diskHeaders = [
+  { title: '种子', key: 'title' },
+  { title: '分类', key: 'category', width: 130 },
+  { title: '暂停时间', key: 'added_at', width: 190 },
+]
+const activeHeaders = [
+  { title: '影片', key: 'title' },
+  { title: '进度', key: 'progress', width: 240 },
+  { title: '实时速度', key: 'speed', width: 150 },
+  { title: '状态', key: 'state', width: 120 },
+  { title: '剩余时间', key: 'eta', width: 120 },
+]
+const logHeaders = [
+  { title: '时间', key: 'created_at', width: 170 },
+  { title: '类型', key: 'category', width: 130 },
+  { title: '内容', key: 'message' },
+]
+
+let refreshTimer
+let monthlyRefreshTimer
+let monthlyRefreshTick = 0
+let messageTimer
+let errorTimer
+watch(message, value => {
+  window.clearTimeout(messageTimer)
+  if (value) messageTimer = window.setTimeout(() => { message.value = '' }, 3000)
+})
+watch(error, value => {
+  window.clearTimeout(errorTimer)
+  if (value) errorTimer = window.setTimeout(() => { error.value = '' }, 3000)
+})
+function lockLocally() {
+  window.localStorage.removeItem(accessTokenKey)
+  window.clearInterval(refreshTimer)
+  window.clearInterval(monthlyRefreshTimer)
+  accessToken.value = ''
+  accessReady.value = false
+  dialog.value = ''
+}
+
+function startRefresh() {
+  window.clearInterval(refreshTimer)
+  refreshTimer = window.setInterval(() => loadStatus(true), 5000)
+  window.clearInterval(monthlyRefreshTimer)
+  monthlyRefreshTimer = window.setInterval(async () => {
+    if (dialog.value !== 'monthly' || monthlyBusy.value) return
+    monthlyRefreshTick += 1
+    if (!monthlyView.value.batch_progress?.running && monthlyRefreshTick % 3 !== 0) return
+    if (!monthlyArchiveYear.value && monthlyTaskId.value) {
+      const task = (state.value.monthly_tasks || []).find(item => item.id === monthlyTaskId.value)
+      if (task?.scan_state === 'complete') {
+        monthlyArchiveYear.value = Number(task.year)
+        monthlyArchiveMonth.value = Number(task.month)
+      }
+    }
+    await loadMonthly()
+  }, 3000)
+}
+
+async function checkAccess() {
+  const token = window.localStorage.getItem(accessTokenKey) || ''
+  if (!token) return
+  loading.value = true
+  try {
+    const response = await props.api.post('plugin/SmartMoviePush/auth_check', { access_token: token })
+    const body = envelope(response)
+    if (!body?.success || !body?.unlocked) {
+      lockLocally()
+      return
+    }
+    accessToken.value = token
+    accessReady.value = true
+    await loadStatus()
+    startRefresh()
+  } catch (err) {
+    error.value = err?.message || '验证插件访问权限失败'
+  } finally {
+    loading.value = false
+  }
+}
+
+async function unlockAccess() {
+  if (!accessPassword.value) {
+    error.value = '请输入插件访问密码'
+    return
+  }
+  loading.value = true
+  error.value = ''
+  try {
+    const response = await props.api.post('plugin/SmartMoviePush/auth_unlock', { password: accessPassword.value })
+    const body = envelope(response)
+    if (!body?.success || !body?.access_token) {
+      error.value = body?.message || '密码错误'
+      return
+    }
+    accessToken.value = body.access_token
+    window.localStorage.setItem(accessTokenKey, body.access_token)
+    accessPassword.value = ''
+    accessReady.value = true
+    message.value = '插件已解锁'
+    await loadStatus()
+    startRefresh()
+  } catch (err) {
+    error.value = err?.message || '解锁失败'
+  } finally {
+    loading.value = false
+  }
+}
+
+onMounted(async () => {
+  await checkAccess()
+})
+onUnmounted(() => {
+  window.clearInterval(refreshTimer)
+  window.clearInterval(monthlyRefreshTimer)
+  window.clearTimeout(historySearchTimer)
+  window.clearTimeout(monthlySearchTimer)
+  window.clearTimeout(messageTimer)
+  window.clearTimeout(errorTimer)
+})
+</script>
+
+<template>
+  <VContainer ref="pageRoot" fluid class="pa-2">
+    <VAlert v-if="error" type="error" variant="tonal" class="mb-3" closable>{{ error }}</VAlert>
+    <VAlert v-if="message" type="success" variant="tonal" class="mb-3" closable>{{ message }}</VAlert>
+
+    <VCard v-if="!accessReady" variant="tonal" color="primary" class="access-lock-card pa-6 mx-auto mt-8">
+      <div class="d-flex align-center ga-3 mb-4">
+        <VAvatar color="primary" variant="tonal"><VIcon icon="mdi-lock" /></VAvatar>
+        <div>
+          <div class="text-h6 font-weight-bold">智能下载电影资源_惹咪之北</div>
+          <div class="text-body-2 text-medium-emphasis">私人插件，首次使用请联系 @SDFSDFSF12321 获取密码。验证成功后当前浏览器会记住。</div>
+        </div>
+      </div>
+      <VTextField v-model="accessPassword" label="插件访问密码" type="password" autocomplete="current-password" prepend-inner-icon="mdi-key" autofocus :disabled="loading" @keyup.enter="unlockAccess" />
+      <VBtn color="primary" block size="large" :loading="loading" @click="unlockAccess">解锁插件</VBtn>
+    </VCard>
+
+    <template v-else>
+    <div class="page-switcher mb-4">
+      <div class="page-switcher-tabs" role="tablist" aria-label="插件页面">
+        <VBtn :variant="activePage === 'random' ? 'flat' : 'text'" :color="activePage === 'random' ? 'primary' : undefined" role="tab" :aria-selected="activePage === 'random'" @click="switchPage('random')">随机下载</VBtn>
+        <VBtn :variant="activePage === 'annual' ? 'flat' : 'text'" :color="activePage === 'annual' ? 'primary' : undefined" role="tab" :aria-selected="activePage === 'annual'" @click="switchPage('annual')">按年下载</VBtn>
+        <VBtn :variant="activePage === 'telegram' ? 'flat' : 'text'" :color="activePage === 'telegram' ? 'primary' : undefined" role="tab" :aria-selected="activePage === 'telegram'" @click="switchPage('telegram')">Telegram 设置</VBtn>
+      </div>
+      <VChip size="small" variant="tonal" color="primary" class="page-version">v{{ summary.plugin_version || '0.9.63' }}</VChip>
+    </div>
+    <div v-if="activePage === 'random'" class="page-panel" role="tabpanel">
+    <div class="status-grid mb-3">
+      <div class="status-item">
+        <VCard variant="tonal" :color="controlForm.enabled ? 'success' : 'secondary'" class="pa-4 h-100 status-card">
+          <div class="d-flex align-center justify-space-between ga-3">
+            <div><div class="text-caption">插件状态</div><div class="text-h6 font-weight-bold">{{ controlForm.enabled ? '已启用' : '已关闭' }}</div></div>
+            <VSwitch v-model="controlForm.enabled" color="success" hide-details :loading="loading" @update:model-value="value => saveControlSettings({ enabled: value })" />
+          </div>
+        </VCard>
+      </div>
+      <div class="status-item">
+        <VCard variant="tonal" color="primary" class="pa-4 h-100 status-card">
+          <div class="d-flex align-center justify-space-between mb-2"><div><div class="text-caption">定时推送</div><div class="text-h6 font-weight-bold">{{ diskGuard.active ? '硬盘保护暂停' : (controlForm.auto_push ? '已开启' : '已暂停') }}</div></div><VSwitch v-model="controlForm.auto_push" color="primary" hide-details :disabled="!controlForm.enabled" @update:model-value="value => saveControlSettings({ auto_push: value })" /></div>
+          <VSelect v-model="controlForm.push_interval_minutes" :items="intervalItems" density="compact" label="推送间隔" hide-details :disabled="!controlForm.enabled" @update:model-value="value => saveControlSettings({ push_interval_minutes: value })" />
+        </VCard>
+      </div>
+      <div class="status-item">
+        <VCard variant="tonal" color="warning" class="pa-4 h-100 status-card">
+          <div class="d-flex align-center justify-space-between"><div class="text-caption">随机自动下载补位</div><VSwitch v-model="controlForm.random_download_enabled" color="warning" hide-details :disabled="!controlForm.enabled" @update:model-value="value => saveControlSettings({ random_download_enabled: value })" /></div>
+          <div class="text-caption mb-2">下载模式</div>
+          <VSelect v-model="controlForm.auto_download" :items="downloadModeItems" density="compact" hide-details :disabled="!controlForm.enabled" @update:model-value="value => saveControlSettings({ auto_download: value })" />
+        </VCard>
+      </div>
+      <div class="status-item">
+        <VCard variant="tonal" color="info" class="pa-4 h-100 list-card status-card" @click="openActive('non_annual')">
+          <div class="d-flex align-center justify-space-between"><div><div class="text-caption">随机/其他正在下载</div><div class="text-h6 font-weight-bold">{{ summary.non_annual_active_downloads || 0 }}</div><div class="text-caption mt-1">随机/其他占用 {{ summary.non_annual_occupied_download_slots || 0 }}/{{ summary.max_active_downloads || 20 }}</div></div><VIcon icon="mdi-chevron-right" /></div>
+        </VCard>
+      </div>
+      <div class="status-item">
+        <VCard variant="tonal" color="secondary" class="pa-4 h-100 list-card status-card" @click="openQueue('non_annual')">
+          <div class="d-flex align-center justify-space-between"><div><div class="text-caption">随机/其他等候下载</div><div class="text-h6 font-weight-bold">{{ nonAnnualQueueItems.length }}</div><div class="text-caption mt-1">搜索、取消任务或批量清空</div></div><VIcon icon="mdi-chevron-right" /></div>
+        </VCard>
+      </div>
+      <div class="status-item">
+        <VCard variant="tonal" color="warning" class="pa-4 h-100 list-card status-card" @click="openNoResource('non_annual')">
+          <div class="d-flex align-center justify-space-between"><div><div class="text-caption">随机无资源</div><div class="text-h6 font-weight-bold">{{ nonAnnualNoResourceItems.length }}</div><div class="text-caption mt-1">单个或批量重查，找到后重新排队</div></div><VIcon icon="mdi-chevron-right" /></div>
+        </VCard>
+      </div>
+      <div class="status-item">
+        <VCard variant="tonal" color="primary" class="pa-4 h-100 list-card status-card" @click="openHistory('non_annual')">
+          <div class="d-flex align-center justify-space-between"><div><div class="text-caption">随机/其他下载记录</div><div class="text-h6 font-weight-bold">{{ summary.non_annual_history_count || 0 }}</div><div class="text-caption mt-1">按时间段筛选</div></div><VIcon icon="mdi-chevron-right" /></div>
+        </VCard>
+      </div>
+      <div class="status-item">
+        <VCard variant="tonal" color="error" class="pa-4 h-100 list-card status-card" @click="dialog = 'suppressed'">
+          <div class="d-flex align-center justify-space-between"><div><div class="text-caption">不再推送列表</div><div class="text-h6 font-weight-bold">{{ state.suppressed.length }}</div><div class="text-caption mt-1">搜索、取消排除或批量清空</div></div><VIcon icon="mdi-chevron-right" /></div>
+        </VCard>
+      </div>
+    </div>
+
+    <div class="status-secondary-grid mb-3">
+      <VCard variant="tonal" :color="diskGuard.active ? 'error' : 'success'" class="pa-3 disk-guard-card compact-top-card">
+        <div class="d-flex align-center justify-space-between ga-2 mb-2">
+          <div class="min-w-0">
+            <div class="text-subtitle-1 font-weight-bold">硬盘空间保护</div>
+          <div class="text-caption text-truncate">{{ diskGuard.active ? '保护中：定时推送与新下载暂停，旧下载继续' : '正常：允许推送与新增下载' }}</div>
+          </div>
+          <div class="text-right text-no-wrap">
+            <div class="text-h6 font-weight-bold">剩余 {{ diskGuard.free_gb ?? 0 }}G</div>
+            <div class="text-caption">暂停 {{ diskGuard.waiting_count || 0 }} 个</div>
+          </div>
+        </div>
+        <div class="disk-controls-grid">
+          <VSwitch v-model="diskForm.disk_guard_enabled" label="启用保护" color="success" density="compact" hide-details />
+          <VTextField v-model="diskForm.disk_guard_path" label="检测路径" density="compact" hide-details />
+          <VTextField v-model.number="diskForm.disk_guard_threshold_gb" label="停止新增（G）" type="number" density="compact" hide-details />
+          <VTextField v-model.number="diskForm.disk_guard_recover_gb" label="允许恢复（G）" type="number" density="compact" hide-details />
+        </div>
+        <div class="mt-2 d-flex align-center flex-wrap ga-2">
+          <VBtn size="small" color="primary" variant="tonal" :loading="loading" @click="saveDiskGuard">保存</VBtn>
+          <VBtn size="small" variant="tonal" :loading="loading" @click="runAction('disk_guard_check')">立即检查</VBtn>
+          <VBtn v-if="diskGuard.active && !diskGuard.acked" size="small" color="warning" variant="tonal" :loading="loading" @click="runAction('disk_guard_ack', { incident_id: diskGuard.incident_id })">收到，停止提醒</VBtn>
+          <VBtn v-if="diskGuard.active" size="small" color="success" variant="tonal" :loading="loading" @click="runAction('disk_guard_resume')">清理后恢复</VBtn>
+          <VBtn v-if="diskGuard.waiting_count" size="small" variant="text" @click="dialog = 'disk'">查看暂停种子</VBtn>
+          <span class="text-caption disk-rule-text">{{ diskGuard.active && diskGuard.recovered ? `已达到 ${diskGuard.recover_gb}G 恢复线，请手动恢复。` : `低于 ${diskGuard.threshold_gb}G 停止新增，清理到 ${diskGuard.recover_gb}G 后恢复。` }}</span>
+        </div>
+        <VAlert v-if="diskGuard.last_error" type="warning" variant="tonal" density="compact" class="mt-2">{{ diskGuard.last_error }}</VAlert>
+      </VCard>
+    </div>
+
+    <VCard variant="outlined" class="pa-4 mb-4">
+      <div class="text-h6 mb-1">推送与下载数量</div>
+      <div class="text-caption text-medium-emphasis mb-3">定时任务按上方所选间隔使用“每轮数量”；“立即运行”使用“立即运行数量”，不受定时推送开关影响。硬盘保护启动后两者均暂停扫描、推荐推送和新增下载，旧下载继续；手动恢复保护后才重新运行。</div>
+      <VRow dense class="settings-row push-settings-row">
+        <VCol cols="6" md="3"><VTextField v-model.number="pushForm.limit" label="每轮下载/推送（部）" type="number" :min="1" :max="50" density="compact" /></VCol>
+        <VCol cols="6" md="3"><VTextField v-model.number="pushForm.test_limit" label="立即运行数量（部）" type="number" :min="1" :max="50" density="compact" /></VCol>
+        <VCol cols="6" md="3"><VTextField v-model.number="pushForm.max_active_downloads" label="随机/其他同时下载上限（部）" type="number" :min="1" :max="100" density="compact" /></VCol>
+        <VCol cols="6" md="3"><VTextField v-model.number="pushForm.min_seeders" label="最低做种人数（默认 10）" type="number" :min="0" :max="10000" density="compact" hint="先匹配 MoviePilot 规则，再筛选做种人数；0 为关闭。" persistent-hint /></VCol>
+        <VCol cols="6" md="3"><VTextField v-model.number="pushForm.max_searches" label="每轮最多搜索候选电影" type="number" :min="20" :max="200" density="compact" hint="每部候选会同时搜索下面选中的全部站点" persistent-hint /></VCol>
+        <VCol cols="12" md="3"><VTextField v-model.number="pushForm.min_score" label="TMDB 最低评分" type="number" :min="0" :max="10" :step="0.1" density="compact" hint="默认 6 分；提高后候选更少但平均质量更高" persistent-hint /></VCol>
+        <VCol cols="12" md="3"><VSelect v-model="pushForm.site_ids" :items="summary.site_options || []" item-title="title" item-value="value" label="资源搜索站点（可多选）" multiple chips closable-chips density="compact" hint="读取 MoviePilot 已配置站点" persistent-hint /></VCol>
+      </VRow>
+      <div class="d-flex flex-wrap ga-2">
+        <VBtn color="primary" variant="tonal" :loading="loading" @click="savePushSettings">保存推送与下载设置</VBtn>
+        <VBtn color="success" variant="tonal" :loading="loading" :disabled="!controlForm.enabled" @click="runAction('run_once')">立即运行</VBtn>
+        <VBtn color="error" variant="tonal" :loading="loading" @click="runAction('clear_cache')">清空扫描缓存</VBtn>
+        <VBtn color="info" variant="tonal" @click="openLogs('random')">查看随机日志</VBtn>
+        <VBtn variant="text" icon="mdi-refresh" :loading="loading" @click="loadStatus()" />
+      </div>
+      <VAlert v-if="latestRandomLog" class="mt-3" :type="latestRandomLog.level === 'error' ? 'error' : latestRandomLog.level === 'warning' ? 'warning' : 'info'" variant="tonal" density="compact">
+        {{ latestRandomLog.category }}：{{ logPreview(latestRandomLog.message) }} · {{ formatLogTime(latestRandomLog.created_at) }}
+      </VAlert>
+    </VCard>
+    </div>
+
+    <div v-else-if="activePage === 'annual'" class="page-panel" role="tabpanel">
+    <VCard variant="outlined" class="pa-4 mb-4">
+      <div class="text-h6 mb-1">按年份筛选电影</div>
+      <div class="text-caption text-medium-emphasis mb-3">选定年份后扫描全年；勾选影片只加入年度待下载候选。开启推送后每分钟检查年度空位并自动补位，年度与随机下载名额独立；最多保存 5 个扫描任务。</div>
+      <VRow dense class="mb-3 annual-status-row">
+        <VCol cols="12" sm="3"><VCard variant="tonal" color="info" class="pa-4 h-100 list-card status-card" @click="openActive('annual')"><div class="d-flex justify-space-between align-center"><div><div class="text-caption">年度正在下载</div><div class="text-h6 font-weight-bold">{{ annualActiveItems.length }}</div><div class="text-caption mt-1">年度占用 {{ summary.annual_occupied_download_slots || 0 }}/{{ summary.annual_max_active_downloads || 5 }}</div></div><VIcon icon="mdi-chevron-right" /></div></VCard></VCol>
+        <VCol cols="12" sm="3"><VCard variant="tonal" color="secondary" class="pa-4 h-100 list-card status-card" @click="openQueue('annual')"><div class="d-flex justify-space-between align-center"><div><div class="text-caption">年度待下载候选</div><div class="text-h6 font-weight-bold">{{ annualQueueItems.length }}</div></div><VIcon icon="mdi-chevron-right" /></div></VCard></VCol>
+        <VCol cols="12" sm="3"><VCard variant="tonal" color="warning" class="pa-4 h-100 list-card status-card" @click="openNoResource('annual')"><div class="d-flex justify-space-between align-center"><div><div class="text-caption">年度无资源</div><div class="text-h6 font-weight-bold">{{ annualNoResourceItems.length }}</div></div><VIcon icon="mdi-chevron-right" /></div></VCard></VCol>
+        <VCol cols="12" sm="3"><VCard variant="tonal" color="primary" class="pa-4 h-100 list-card status-card" @click="openHistory('annual')"><div class="d-flex justify-space-between align-center"><div><div class="text-caption">年度下载记录</div><div class="text-h6 font-weight-bold">{{ summary.annual_history_count || 0 }}</div></div><VIcon icon="mdi-chevron-right" /></div></VCard></VCol>
+      </VRow>
+      <div class="monthly-task-row pa-3 mb-3">
+        <div class="d-flex flex-wrap align-center ga-3">
+          <VTextField v-model.number="annualDispatchForm.annual_dispatch_count" label="年度每分钟最多新增（部）" type="number" min="1" max="50" density="comfortable" hide-details style="max-width: 230px" />
+          <VTextField v-model.number="annualDispatchForm.annual_max_active_downloads" label="年度同时下载上限（部）" type="number" min="1" max="50" density="comfortable" hide-details style="max-width: 220px" />
+          <VBtn variant="tonal" :loading="loading" @click="saveAnnualDispatchSettings">保存年度设置</VBtn>
+          <VBtn v-if="!summary.annual_dispatch_enabled" color="success" :disabled="!controlForm.enabled" :loading="loading" @click="triggerAnnualDispatch('annual_dispatch_start')">启动推送下载</VBtn>
+          <template v-else>
+            <VBtn color="warning" variant="tonal" :loading="loading" @click="runAction('annual_dispatch_pause')">暂停年度推送</VBtn>
+            <VBtn color="success" variant="tonal" :disabled="!annualQueueItems.length" :loading="loading" @click="triggerAnnualDispatch('annual_dispatch_now')">立即补位</VBtn>
+          </template>
+          <VBtn color="info" variant="tonal" @click="openLogs('annual')">查看年度日志</VBtn>
+        </div>
+        <div class="text-caption text-medium-emphasis mt-2">{{ summary.annual_dispatch_enabled ? '年度推送已开启' : '年度推送已暂停' }}；每分钟检查空位，单次最多新增 {{ summary.annual_dispatch_count || 5 }} 部。年度占用 {{ summary.annual_occupied_download_slots || 0 }}/{{ summary.annual_max_active_downloads || 5 }}，随机/其他占用 {{ summary.non_annual_occupied_download_slots || 0 }}/{{ summary.max_active_downloads || 10 }}；两边名额互不挤占，硬盘保护与同片去重仍生效。</div>
+        <VAlert v-if="latestAnnualLog" class="mt-3" :type="latestAnnualLog.level === 'error' ? 'error' : latestAnnualLog.level === 'warning' ? 'warning' : 'info'" variant="tonal" density="compact">{{ latestAnnualLog.category }}：{{ logPreview(latestAnnualLog.message) }} · {{ formatLogTime(latestAnnualLog.created_at) }}</VAlert>
+        <VAlert v-if="Number(summary.site_cooldown_until) * 1000 > Date.now()" class="mt-3" type="warning" variant="tonal" density="compact">PT 站点限流中，暂停搜索至 {{ formatRunTime(Number(summary.site_cooldown_until) * 1000) }}；候选保留，冷却后自动继续。</VAlert>
+      </div>
+      <div class="d-flex flex-wrap align-center ga-3 mt-4 mb-3">
+        <VCombobox v-model="archiveYear" :items="archiveYearOptions" label="选择或输入年份" type="number" density="compact" hide-details class="monthly-year-select">
+          <template #item="{ props: listProps, item }">
+            <VListItem v-bind="listProps">
+              <template #append><span class="year-option-badge" :class="`text-${yearScanBadge(item.raw).color}`">{{ yearScanBadge(item.raw).text }}</span></template>
+            </VListItem>
+          </template>
+        </VCombobox>
+        <VBtn color="primary" variant="tonal" size="large" :disabled="Number(archiveYear) < 1900 || Number(archiveYear) > new Date().getFullYear()" @click="openMonthlyArchive(annualEntry)">{{ annualEntry.latest || annualEntry.tasks.length ? '查看年度名单' : '扫描这一年' }}</VBtn>
+      </div>
+      <VAlert v-if="annualEntry.scanTask" type="info" variant="tonal" density="compact" class="mt-3">{{ annualEntry.scanTask.scan_progress || '全年扫描中' }}</VAlert>
+      <VAlert v-if="annualEntry.failedTask" type="error" variant="tonal" density="compact" class="mt-3">{{ annualEntry.failedTask.scan_error || '扫描中断，请查看年度日志后重试' }}</VAlert>
+      <VAlert v-if="annualEntry.latest" type="info" variant="tonal" density="compact" class="mt-3">年度片单缓存：{{ archiveYear }} 年已保存 {{ annualEntry.movies }} 部电影，已扫描 {{ annualEntry.scans }} 次。这里是名单数量，不是已推送数量；重新打开可直接读取。<span v-if="annualEntry.latest.scanned_at"> · 最近扫描 {{ formatRunTime(annualEntry.latest.scanned_at) }}</span></VAlert>
+    </VCard>
+    </div>
+
+    <div v-else class="page-panel" role="tabpanel">
+    <VCard variant="outlined" class="pa-4 mb-4">
+      <div class="text-h6 mb-1">Telegram 设置</div>
+      <div class="text-caption text-medium-emphasis mb-3">三个输入框留空即跟随 MoviePilot 的 Telegram 通知设置；需要覆盖哪一项就直接输入哪一项。</div>
+      <VRow dense class="settings-row telegram-settings-row">
+        <VCol cols="12" md="4">
+          <VTextField v-model="telegramForm.source" label="TG 机器人 Token 或 MP 实例名（可选）" type="password" autocomplete="off" density="compact" clearable :hint="telegramForm.source ? '' : '默认使用 MoviePilot TG 通知设置'" :persistent-hint="!telegramForm.source" />
+        </VCol>
+        <VCol cols="12" md="4">
+          <VTextField v-model="telegramForm.admins_override" label="管理员 ID/用户名（可选）" density="compact" clearable placeholder="多个用逗号分隔" :hint="telegramForm.admins_override ? '' : '默认使用 MoviePilot TG 通知设置'" :persistent-hint="!telegramForm.admins_override" />
+        </VCol>
+        <VCol cols="12" md="4">
+          <VTextField v-model="telegramForm.chat_id_override" label="通知群组/频道 Chat ID（可选）" density="compact" clearable :hint="telegramForm.chat_id_override ? '' : '默认使用 MoviePilot TG 通知设置'" :persistent-hint="!telegramForm.chat_id_override" />
+        </VCol>
+      </VRow>
+      <VBtn color="primary" variant="tonal" :loading="loading" @click="saveTelegram">保存 Telegram 设置</VBtn>
+      <VBtn color="info" variant="tonal" class="ml-2" :loading="loading" @click="runAction('telegram_test')">发送测试消息</VBtn>
+    </VCard>
+    </div>
+
+    <VDialog v-model="dialogOpen" max-width="75rem" scrollable>
+      <VCard v-if="dialog === 'active'" class="active-download-dialog" :title="dialogSource === 'annual' ? '年度正在下载 · 实时状态' : dialogSource === 'non_annual' ? '随机/其他正在下载 · 实时状态' : '全部正在下载 · 实时状态'">
+        <VDialogCloseBtn @click="dialog = ''" />
+        <VCardText>
+          <VAlert v-if="!visibleActiveItems.length" type="info" variant="tonal" class="mb-3">当前没有此类正在下载的任务，或下载器暂未返回详情。</VAlert>
+          <VDataTable v-else :headers="activeHeaders" :items="visibleActiveItems" :items-per-page="20" :items-per-page-options="pageSizes" items-per-page-text="每页条数" density="compact" hover>
+            <template #item.progress="{ item }"><div class="d-flex align-center ga-2"><VProgressLinear :model-value="item.progress" color="info" height="8" rounded /><span class="text-caption text-no-wrap">{{ item.progress }}%</span></div></template>
+          </VDataTable>
+          <div class="text-caption text-medium-emphasis mt-3">每 5 秒自动刷新。</div>
+        </VCardText>
+      </VCard>
+      <VCard v-else-if="dialog === 'queue'" :title="dialogSource === 'annual' ? '年度待下载候选' : dialogSource === 'non_annual' ? '随机/其他等候下载' : '全部等候下载'">
+        <VDialogCloseBtn @click="dialog = ''" />
+        <VCardText>
+          <div class="d-flex ga-2 mb-3"><VTextField v-model="queueSearch" label="搜索影片" prepend-inner-icon="mdi-magnify" clearable hide-details /><VBtn color="error" variant="tonal" @click="runAction('clear_queue', { source: dialogSource })">{{ dialogSource === 'annual' ? '清空年度候选' : dialogSource === 'non_annual' ? '清空随机/其他等候' : '批量清空' }}</VBtn></div>
+          <VDataTable :headers="queueHeaders" :items="visibleQueueItems" :search="queueSearch" :items-per-page="20" :items-per-page-options="pageSizes" item-value="key" density="compact" hover>
+            <template #item.actions="{ item }"><VBtn size="small" color="error" variant="tonal" @click="runAction('remove_queue', { key: item.key })">取消下载</VBtn></template>
+          </VDataTable>
+        </VCardText>
+      </VCard>
+      <VCard v-else-if="dialog === 'no_resource'" :title="dialogSource === 'annual' ? '年度无资源' : dialogSource === 'non_annual' ? '随机无资源' : '全部无资源电影'">
+        <VDialogCloseBtn @click="dialog = ''" />
+        <VCardText>
+          <VAlert type="info" variant="tonal" density="compact" class="mb-3">连续 3 次没有符合 MoviePilot 规则的资源后移到这里，不再占用等候队列。重查沿用站点搜索间隔与安全额度；找到资源后加入原来源的等候下载队列。</VAlert>
+          <VAlert v-if="state.resource_recheck?.running || state.resource_recheck?.message" :type="state.resource_recheck?.running ? 'info' : 'success'" variant="tonal" density="compact" class="mb-3">{{ state.resource_recheck?.message }}（已查 {{ state.resource_recheck?.done || 0 }}/{{ state.resource_recheck?.total || 0 }}，找到 {{ state.resource_recheck?.found || 0 }}）</VAlert>
+          <div class="d-flex flex-wrap ga-2 mb-3">
+            <VTextField v-model="noResourceSearch" label="搜索影片" prepend-inner-icon="mdi-magnify" clearable hide-details style="min-width: 220px" />
+            <VBtn color="primary" variant="tonal" :disabled="!noResourceSelected.length || state.resource_recheck?.running" @click="runAction('recheck_no_resource', { keys: noResourceSelected })">重查选中（{{ noResourceSelected.length }}）</VBtn>
+            <VBtn color="info" variant="tonal" :disabled="!visibleNoResourceItems.length || state.resource_recheck?.running" @click="runAction('recheck_no_resource', { source: dialogSource })">重查当前分类全部</VBtn>
+            <VBtn color="error" variant="tonal" :disabled="!noResourceSelected.length" @click="runAction('remove_no_resource', { keys: noResourceSelected })">移除选中</VBtn>
+          </div>
+          <VDataTable v-model="noResourceSelected" show-select :headers="noResourceHeaders" :items="visibleNoResourceItems" :search="noResourceSearch" :items-per-page="20" :items-per-page-options="pageSizes" item-value="key" density="compact" hover>
+            <template #item.source="{ item }">{{ item.source === 'annual' ? '年度' : '随机' }}</template>
+            <template #item.actions="{ item }"><VBtn size="small" color="primary" variant="tonal" :disabled="state.resource_recheck?.running" @click="runAction('recheck_no_resource', { keys: [item.key] })">搜索资源</VBtn></template>
+          </VDataTable>
+        </VCardText>
+      </VCard>
+      <VCard v-else-if="dialog === 'history'" class="history-dialog" :title="historySource === 'annual' ? '年度下载记录' : historySource === 'non_annual' ? '随机/其他下载记录' : '全部下载记录'">
+        <VDialogCloseBtn @click="dialog = ''" />
+        <VCardText>
+          <VTabs v-model="historyStatus" show-arrows class="mb-3">
+            <VTab v-for="option in historyStatusOptions" :key="option.value" :value="option.value">
+              {{ option.title }} {{ historyView.status_counts?.[option.value] ?? 0 }}
+            </VTab>
+          </VTabs>
+          <div class="d-flex flex-wrap align-center ga-2 mb-3">
+            <VSelect v-model="historyPeriod" :items="historyPeriodOptions" label="时间范围" density="compact" hide-details style="min-width: 170px; max-width: 200px" />
+            <VSelect v-if="historyPeriod === 'date'" v-model="historyDate" :items="historyDateOptions.slice(1)" label="提交日期" density="compact" hide-details style="min-width: 180px; max-width: 220px" />
+            <VTextField v-model="historySearch" label="搜索影片或 TMDB ID" prepend-inner-icon="mdi-magnify" clearable density="compact" hide-details style="min-width: 220px" />
+            <VSelect v-model="historyPageSize" :items="pageSizes" label="每页条数" density="compact" hide-details style="max-width: 140px" />
+            <VBtn variant="tonal" :loading="historyBusy" @click="loadHistory">刷新</VBtn>
+          </div>
+          <div class="text-caption text-medium-emphasis mb-2">当前列表 {{ historyView.total || 0 }} 条；{{ historySource === 'annual' ? '只显示明确标记为年度方式提交的任务；旧版未记录来源的任务不猜测归属。' : '仅统计本插件提交的任务，含历史归档。' }}默认每页 100 条。待入库＝下载完成、等待 MP 整理；已整理＝MP 已整理、等待上传及 Emby 扫描；已整理未入库＝整理超过 24 小时仍未在 Emby 找到，需排查上传、扫描或匹配情况。</div>
+          <VDataTable :headers="historyHeaders" :items="historyView.items || []" :items-per-page="historyPageSize" hide-default-footer density="compact" hover>
+            <template #item.result="{ item }">
+              <VChip size="small" :color="historyStatusMeta[item.view_status]?.color || 'secondary'" :title="item.organize_error || ''">{{ historyStatusMeta[item.view_status]?.title || '未知状态' }}</VChip>
+            </template>
+          </VDataTable>
+          <div class="d-flex align-center justify-end ga-3 mt-3">
+            <span class="text-caption">第 {{ historyView.page || 1 }} / {{ Math.max(1, Math.ceil((historyView.total || 0) / historyPageSize)) }} 页</span>
+            <VBtn size="small" variant="tonal" :disabled="historyBusy || historyPage <= 1" @click="changeHistoryPage(-1)">上一页</VBtn>
+            <VBtn size="small" variant="tonal" :disabled="historyBusy || historyPage * historyPageSize >= (historyView.total || 0)" @click="changeHistoryPage(1)">下一页</VBtn>
+          </div>
+        </VCardText>
+      </VCard>
+      <VCard v-else-if="dialog === 'monthly'" :title="`${monthlyView.task?.year || monthlyForm.year} 年${Number(monthlyView.task?.month ?? monthlyForm.month) === 0 ? '全年' : `${monthlyView.task?.month ?? monthlyForm.month} 月`}电影名单`">
+        <VDialogCloseBtn @click="dialog = ''" />
+        <VCardText>
+          <div v-if="monthlyEditMode" class="monthly-task-row pa-4 mb-3">
+            <div class="text-subtitle-1 mb-3">{{ monthlyForm.task_id ? '修改任务并重扫' : '新建年度扫描' }}</div>
+            <div class="d-flex flex-wrap align-center ga-3">
+              <VTextField v-model.number="monthlyForm.min_score" label="TMDB 最低评分" type="number" min="0" max="10" step="0.1" density="comfortable" hide-details style="max-width: 190px" />
+              <VTextField v-if="Number(monthlyForm.month) === 0" v-model.number="monthlyForm.min_votes" label="高口碑最低评价人数" type="number" min="0" max="10000" density="comfortable" hide-details style="max-width: 200px" />
+              <VBtn color="primary" variant="tonal" size="default" :loading="loading" :disabled="!monthlyForm.task_id && (state.monthly_tasks || []).length >= 5" @click="saveMonthly">{{ monthlyForm.task_id ? '保存并重扫' : '创建并扫描（不下载）' }}</VBtn>
+              <VBtn v-if="monthlyForm.task_id" variant="text" size="default" @click="monthlyEditMode = false">取消</VBtn>
+            </div>
+            <div v-if="!monthlyForm.task_id && (state.monthly_tasks || []).length >= 5" class="text-caption text-warning mt-2">已有 5 个任务，请先删除不需要的任务；已保存的月份名单不受删除影响。</div>
+          </div>
+          <div v-for="task in selectedMonthTasks" :key="task.id" class="monthly-task-row pa-3 mb-3">
+            <div class="d-flex flex-wrap align-center justify-space-between ga-2">
+              <div class="text-caption">扫描任务 ≥{{ task.min_score }} 分 · {{ task.scan_progress || '等待扫描' }}<span v-if="task.scan_error" class="text-error"> · {{ task.scan_error }}</span></div>
+              <div class="d-flex flex-wrap ga-2">
+                <VBtn size="default" variant="tonal" @click="editMonthly(task)">编辑任务</VBtn>
+                <VBtn size="default" variant="tonal" :disabled="task.scan_state === 'running'" @click="runAction('monthly_rescan', { task_id: task.id })">重扫</VBtn>
+                <VBtn size="default" color="error" variant="tonal" @click="runAction('monthly_delete', { task_id: task.id })">删除任务</VBtn>
+              </div>
+            </div>
+            <div class="text-caption text-medium-emphasis mt-2">这里仅管理已保存的电影名单。勾选影片加入年度候选后，到首页控制推送。</div>
+          </div>
+          <VBtn v-if="monthlyArchiveYear && !selectedMonthTasks.length && !monthlyEditMode" size="default" variant="tonal" class="mb-3" @click="monthlyEditMode = true">创建年度扫描任务</VBtn>
+          <VAlert v-if="!monthlyArchiveYear && !monthlyTaskId" type="info" variant="tonal" class="mb-3">此年度尚未扫描。设置最低评分和评价人数后点击“创建并扫描（不下载）”；完成后可勾选影片加入年度候选队列。</VAlert>
+          <template v-if="monthlyArchiveYear || monthlyTaskId">
+          <div class="d-flex flex-wrap align-center ga-2 mb-3">
+            <VTextField v-model.number="monthlyMinScore" label="最低评分" type="number" min="0" max="10" step="0.1" density="compact" hide-details style="max-width: 125px" />
+            <VSelect v-if="Number(monthlyArchiveMonth) === 0" v-model="annualCategory" :items="[{ title: '全部电影', value: 'all' }, { title: '主流电影', value: 'mainstream' }, { title: '高口碑电影', value: 'high_quality' }]" label="类型" density="compact" hide-details style="min-width: 155px; max-width: 180px" />
+            <VSelect v-if="Number(monthlyArchiveMonth) === 0" v-model="annualReleaseMonth" :items="[{ title: '全年', value: 0 }, ...Array.from({ length: 12 }, (_, index) => ({ title: `${index + 1} 月`, value: index + 1 }))]" label="上映月份" density="compact" hide-details style="min-width: 135px; max-width: 155px" />
+            <VSelect v-model="monthlyStatus" :items="monthlyStatusOptions.map(item => ({ title: `${item.title} ${monthlyView.counts?.[item.value] ?? (item.value === 'all' ? monthlyView.task?.candidate_count || 0 : 0)}`, value: item.value }))" label="状态" density="compact" hide-details style="min-width: 190px; max-width: 250px" />
+            <VTextField v-model="monthlySearch" label="搜索电影或 TMDB ID" prepend-inner-icon="mdi-magnify" clearable density="compact" hide-details style="min-width: 220px" />
+            <VSelect v-model="monthlyPageSize" :items="[{ title: '20', value: 20 }, { title: '50', value: 50 }, { title: '100', value: 100 }, { title: '1000（全部）', value: 1000 }]" label="每页条数" density="compact" hide-details style="max-width: 155px" @update:model-value="monthlyPage = 1; loadMonthly()" />
+          </div>
+          <div v-if="monthlyArchiveYear" class="d-flex flex-wrap align-center justify-start ga-2 mb-3">
+            <VBtn variant="tonal" :loading="monthlyBusy" @click="loadMonthly(true)">立即核对 Emby</VBtn>
+          </div>
+          <div class="text-caption text-medium-emphasis mb-3">电影名单只读取 TMDB。勾选后先核对 Emby、MoviePilot 下载和随机等候队列；未重复的影片只进入年度候选。首页启动推送后才按年度独立空位逐部搜索 PT 并提交，不占随机下载名额。{{ monthlyView.emby_fresh ? '' : 'Emby 暂不可用，当前显示最近记录。' }}</div>
+          <div v-if="monthlyView.batch_progress?.total" class="text-caption mb-3">批量下载：已处理 {{ monthlyView.batch_progress.done || 0 }}/{{ monthlyView.batch_progress.total }} · 已提交 {{ monthlyView.batch_progress.submitted || 0 }} · 等候 {{ monthlyView.batch_progress.queued || 0 }} · 跳过 {{ monthlyView.batch_progress.skipped || 0 }} · 失败 {{ monthlyView.batch_progress.errors || 0 }}<span v-if="monthlyView.batch_progress.message" class="text-error"> · {{ monthlyView.batch_progress.message }}</span></div>
+          <div class="d-flex flex-wrap align-center ga-2 mb-3">
+            <VBtn size="small" variant="tonal" :disabled="!(monthlyView.items || []).some(monthlyCanDownload)" @click="selectMonthlyPage">全选当前页</VBtn>
+            <VBtn size="small" variant="text" :disabled="!monthlySelected.length" @click="monthlySelected = []">清空选择</VBtn>
+            <VBtn size="small" color="success" :disabled="!monthlySelected.length || !monthlyArchiveYear || !controlForm.enabled" @click="downloadMonthlySelected">加入年度候选 {{ monthlySelected.length }} 部</VBtn>
+          </div>
+          <div v-if="!monthlyView.items?.length" class="text-center text-medium-emphasis pa-8">暂无符合当前筛选条件的电影</div>
+          <div v-else class="monthly-movie-list">
+            <div v-for="item in monthlyView.items" :key="item.tmdb_id" class="monthly-movie-row">
+              <div class="monthly-row-check"><VCheckboxBtn :model-value="monthlySelected.includes(String(item.tmdb_id))" :disabled="!monthlyCanDownload(item)" density="compact" @update:model-value="toggleMonthlyMovie(item, $event)" /></div>
+              <VImg v-if="posterUrl(item.poster_path)" :src="posterUrl(item.poster_path)" width="52" height="72" cover class="monthly-row-poster" />
+              <div v-else class="monthly-row-poster monthly-row-poster-empty"><VIcon icon="mdi-movie-open" size="23" /></div>
+              <div class="monthly-row-main">
+                <a class="monthly-row-title" :href="`https://www.themoviedb.org/movie/${item.tmdb_id}?language=zh-CN`" target="_blank" rel="noopener noreferrer">{{ movieTitle(item) }} ({{ item.year }})</a>
+                <div v-if="item.original_title && item.original_title !== movieTitle(item)" class="monthly-row-subtitle">{{ item.original_title }}</div>
+                <div class="monthly-row-subtitle">{{ item.release_date || '日期未知' }}</div>
+              </div>
+              <div class="monthly-row-score">⭐ {{ Number(item.score || 0).toFixed(1) }}<span class="monthly-row-votes">{{ item.vote_count || 0 }} 人评价</span></div>
+              <VChip size="small" :color="monthlyStatusColor(item)" class="monthly-row-status">{{ monthlyStatusLabel(item) }}</VChip>
+            </div>
+          </div>
+          <div class="d-flex align-center justify-end ga-3 mt-3">
+            <span class="text-caption">第 {{ monthlyView.page || 1 }} / {{ Math.max(1, Math.ceil((monthlyView.total || 0) / monthlyPageSize)) }} 页，共 {{ monthlyView.total || 0 }} 部</span>
+            <VBtn size="small" variant="tonal" :disabled="monthlyBusy || monthlyPage <= 1" @click="monthlyPage--; loadMonthly()">上一页</VBtn>
+            <VBtn size="small" variant="tonal" :disabled="monthlyBusy || monthlyPage * monthlyPageSize >= (monthlyView.total || 0)" @click="monthlyPage++; loadMonthly()">下一页</VBtn>
+          </div>
+          </template>
+        </VCardText>
+      </VCard>
+      <VCard v-else-if="dialog === 'suppressed'" title="不再推送列表">
+        <VDialogCloseBtn @click="dialog = ''" />
+        <VCardText>
+          <div class="d-flex ga-2 mb-3"><VTextField v-model="suppressedSearch" label="搜索影片" prepend-inner-icon="mdi-magnify" clearable hide-details /><VBtn color="error" variant="tonal" @click="runAction('clear_suppressed')">批量取消</VBtn></div>
+          <VDataTable :headers="suppressedHeaders" :items="state.suppressed" :search="suppressedSearch" :items-per-page="20" :items-per-page-options="pageSizes" item-value="tmdb_id" density="compact" hover>
+            <template #item.actions="{ item }"><VBtn size="small" color="warning" variant="tonal" @click="runAction('remove_suppressed', { tmdb_id: item.tmdb_id })">取消排除</VBtn></template>
+          </VDataTable>
+        </VCardText>
+      </VCard>
+      <VCard v-else-if="dialog === 'disk'" title="硬盘保护暂停的 qB 种子">
+        <VDialogCloseBtn @click="dialog = ''" />
+        <VCardText>
+          <VAlert type="info" variant="tonal" class="mb-3">这里的种子没有删除；空间清理到恢复线后，在硬盘保护卡片点击“恢复添加/下载”。</VAlert>
+          <VDataTable :headers="diskHeaders" :items="diskGuard.waiting || []" :items-per-page="20" :items-per-page-options="pageSizes" density="compact" hover />
+        </VCardText>
+      </VCard>
+      <VCard v-else-if="dialog === 'logs'" :title="logSource === 'annual' ? '年度下载日志' : '随机下载与插件日志'">
+        <VDialogCloseBtn @click="dialog = ''" />
+        <VCardText>
+          <div class="d-flex ga-2 mb-3">
+            <VTextField v-model="logSearch" label="搜索日志" prepend-inner-icon="mdi-magnify" clearable hide-details />
+            <VBtn variant="tonal" class="flex-shrink-0" :loading="logsRefreshing" @click="refreshLogs">刷新</VBtn>
+            <VBtn color="error" variant="tonal" @click="runAction('clear_logs', { source: logSource })">清空当前日志</VBtn>
+          </div>
+          <div class="text-caption text-medium-emphasis mb-2">共 {{ visibleLogs.length }} 条，包含定时任务及运行过程；每 5 秒自动刷新。{{ logsRefreshedAt ? `最近刷新：${logsRefreshedAt}。` : '' }}</div>
+          <VDataTable :headers="logHeaders" :items="visibleLogs" :search="logSearch" :items-per-page="20" :items-per-page-options="pageSizes" density="compact" hover>
+            <template #item.created_at="{ item }"><span class="text-no-wrap">{{ formatLogTime(item.created_at) }}</span></template>
+          </VDataTable>
+        </VCardText>
+      </VCard>
+    </VDialog>
+    </template>
+  </VContainer>
+</template>
+
+<style scoped>
+.page-switcher { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; justify-content: space-between; gap: 12px; border-bottom: 1px solid rgba(var(--v-theme-on-surface), .14); padding: 4px 0 12px; background: rgb(var(--v-theme-surface)); }
+.page-switcher-tabs { display: flex; flex-wrap: wrap; gap: 8px; }
+.page-version { flex-shrink: 0; }
+.page-panel { min-height: max(900px, calc(100dvh - 130px)); padding-top: 8px; }
+.active-download-dialog { min-height: min(720px, 78dvh); }
+.history-dialog { width: min(75rem, calc(100vw - 48px)); height: min(84rem, calc(100dvh - 48px)); max-height: calc(100dvh - 48px); }
+.history-dialog :deep(.v-card-text) { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
+.annual-status-row { row-gap: 8px; }
+.status-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 8px;
+  align-items: stretch;
+  margin-bottom: 4px !important;
+}
+.status-item { min-width: 0; }
+.status-card {
+  min-height: 118px;
+  height: 100%;
+  overflow: hidden;
+  padding: 12px !important;
+}
+.status-card :deep(.v-field) { min-width: 0; }
+.status-card .text-caption { line-height: 1.25; }
+.status-secondary-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 8px;
+}
+.compact-top-card { grid-column: span 3; }
+.disk-controls-grid {
+  display: grid;
+  grid-template-columns: 1.15fr 1.35fr 1fr 1fr;
+  gap: 8px;
+  align-items: center;
+}
+.disk-rule-text { margin-left: auto; opacity: .85; }
+.settings-row {
+  row-gap: 10px;
+  margin-bottom: 10px !important;
+}
+.settings-row :deep(.v-input__details) {
+  min-height: 28px;
+  padding-top: 7px;
+}
+.telegram-settings-row { margin-bottom: 4px !important; }
+.access-lock-card { max-width: 520px; }
+@media (max-width: 960px) {
+  .status-grid {
+    grid-template-columns: repeat(7, minmax(185px, 1fr));
+    overflow-x: auto;
+    padding-bottom: 6px;
+  }
+  .status-secondary-grid { grid-template-columns: 1fr; }
+  .compact-top-card { grid-column: 1; }
+  .disk-controls-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .disk-rule-text { width: 100%; margin-left: 0; }
+}
+.list-card { cursor: pointer; transition: border-color .2s, transform .2s; }
+.list-card:hover { border-color: rgb(var(--v-theme-primary)); transform: translateY(-2px); }
+.monthly-task-row { border: 1px solid rgba(var(--v-theme-on-surface), .14); border-radius: 10px; }
+.monthly-year-select { width: 190px; max-width: 100%; flex: none; }
+.year-option-badge { min-width: 125px; text-align: right; font-size: 12px; white-space: nowrap; }
+.monthly-movie-list { border: 1px solid rgba(var(--v-theme-on-surface), .12); border-radius: 10px; overflow: hidden; }
+.monthly-movie-row { display: grid; grid-template-columns: 28px 52px minmax(0, 1fr) 86px 200px; align-items: center; column-gap: 12px; min-height: 88px; padding: 8px 14px; border-bottom: 1px solid rgba(var(--v-theme-on-surface), .10); }
+.monthly-row-check { width: 28px; min-width: 28px; justify-self: start; }
+.monthly-row-check :deep(.v-selection-control) { min-width: 28px; width: 28px; }
+.monthly-movie-row:last-child { border-bottom: 0; }
+.monthly-movie-row:nth-child(even) { background: rgba(var(--v-theme-on-surface), .025); }
+.monthly-row-poster { width: 52px; height: 72px; border-radius: 5px; overflow: hidden; justify-self: start; }
+.monthly-row-poster-empty { height: 72px; display: flex; align-items: center; justify-content: center; background: rgba(var(--v-theme-on-surface), .08); }
+.monthly-row-main { min-width: 0; flex: 1; }
+.monthly-row-title { display: block; color: inherit; font-weight: 650; text-decoration: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.monthly-row-title:hover { color: rgb(var(--v-theme-primary)); }
+.monthly-row-subtitle { margin-top: 3px; font-size: 12px; opacity: .65; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.monthly-resource-options { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 7px; }
+.monthly-resource-option { max-width: 100%; padding: 4px 7px; border: 1px solid rgba(var(--v-theme-on-surface), .18); border-radius: 6px; color: inherit; font-size: 11px; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.monthly-resource-active { color: rgb(var(--v-theme-primary)); border-color: rgb(var(--v-theme-primary)); background: rgba(var(--v-theme-primary), .12); }
+.monthly-row-score { width: 86px; justify-self: start; text-align: left; font-weight: 600; }
+.monthly-row-votes { display: block; font-size: 11px; font-weight: 400; opacity: .65; }
+.monthly-row-status { width: max-content; max-width: 200px; justify-self: start; white-space: nowrap; }
+@media (max-width: 600px) { .page-switcher { align-items: flex-start; } .page-switcher-tabs { gap: 4px; } .page-switcher-tabs :deep(.v-btn) { min-width: 0; padding: 0 8px; font-size: 12px; } .page-panel { min-height: calc(100dvh - 110px); } .monthly-movie-row { grid-template-columns: 28px 44px minmax(0, 1fr); gap: 8px; padding: 8px; } .monthly-row-poster { width: 44px; height: 62px; } .monthly-row-score { grid-column: 3; width: auto; } .monthly-row-status { grid-column: 3; } .monthly-row-votes { display: none; } }
+</style>
+
