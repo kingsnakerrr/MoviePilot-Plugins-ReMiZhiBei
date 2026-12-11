@@ -920,9 +920,10 @@ const visibleNoResourceItems = computed(() => dialogSource.value === 'annual' ? 
 const diskGuard = computed(() => state.value.disk_guard || {})
 const queueHeaders = [
   { title: '影片', key: 'title' },
-  { title: '加入时间', key: 'created_at', width: 180 },
-  { title: '重试', key: 'attempts', width: 80 },
-  { title: '操作', key: 'actions', sortable: false, width: 120 },
+  { title: '当前进度 / 状态', key: 'progress_status', sortable: false, width: 260 },
+  { title: '加入时间', key: 'created_at', width: 165 },
+  { title: '重试', key: 'attempts', width: 70 },
+  { title: '操作', key: 'actions', sortable: false, width: 110 },
 ]
 const noResourceHeaders = [
   { title: '影片', key: 'title' },
@@ -1091,7 +1092,7 @@ onUnmounted(() => {
         <VBtn :variant="activePage === 'catalog' ? 'flat' : 'text'" :color="activePage === 'catalog' ? 'primary' : undefined" role="tab" :aria-selected="activePage === 'catalog'" @click="switchPage('catalog')">电影片库</VBtn>
         <VBtn :variant="activePage === 'telegram' ? 'flat' : 'text'" :color="activePage === 'telegram' ? 'primary' : undefined" role="tab" :aria-selected="activePage === 'telegram'" @click="switchPage('telegram')">Telegram 设置</VBtn>
       </div>
-      <VChip size="small" variant="tonal" color="primary" class="page-version page-version-clickable" title="点击检查并升级到 GitHub 最新版" @click="openUpgradeDialog">v{{ summary.plugin_version || '1.0.3' }}</VChip>
+      <VChip size="small" variant="tonal" color="primary" class="page-version page-version-clickable" title="点击检查并升级到 GitHub 最新版" @click="openUpgradeDialog">v{{ summary.plugin_version || '1.0.4' }}</VChip>
     </div>
     <div v-if="activePage === 'random'" class="page-panel" role="tabpanel">
     <div class="status-grid mb-3">
@@ -1306,8 +1307,24 @@ onUnmounted(() => {
       <VCard v-else-if="dialog === 'queue'" :title="dialogSource === 'annual' ? '年度待下载候选' : dialogSource === 'non_annual' ? '随机/其他等候下载' : '全部等候下载'">
         <VDialogCloseBtn @click="dialog = ''" />
         <VCardText>
+          <VAlert v-if="state.active_search" type="info" variant="tonal" density="compact" class="mb-3">
+            🔍 当前正在站点 [{{ state.active_search.sites }}] 搜索 TMDB {{ state.active_search.tmdb_id }} 的可用资源…
+          </VAlert>
           <div class="d-flex ga-2 mb-3"><VTextField v-model="queueSearch" label="搜索影片" prepend-inner-icon="mdi-magnify" clearable hide-details /><VBtn color="error" variant="tonal" @click="runAction('clear_queue', { source: dialogSource })">{{ dialogSource === 'annual' ? '清空年度候选' : dialogSource === 'non_annual' ? '清空随机/其他等候' : '批量清空' }}</VBtn></div>
           <VDataTable :headers="queueHeaders" :items="visibleQueueItems" :search="queueSearch" :items-per-page="20" :items-per-page-options="pageSizes" item-value="key" density="compact" hover>
+            <template #item.progress_status="{ item }">
+              <VChip v-if="state.active_search && String(state.active_search.tmdb_id) === String(item.tmdb_id)" size="small" color="info" variant="flat">
+                🔍 正在搜索 {{ state.active_search.sites }}…
+              </VChip>
+              <VChip v-else-if="Number(item.resource_misses || 0) > 0" size="small" color="warning" variant="tonal" :title="item.last_error || ''">
+                无资源 ({{ item.resource_misses }}/3) · 冷却中
+              </VChip>
+              <VChip v-else-if="item.last_error" size="small" color="error" variant="tonal" :title="item.last_error">
+                {{ String(item.last_error).slice(0, 18) }}
+              </VChip>
+              <VChip v-else size="small" color="secondary" variant="tonal">排队等候搜索</VChip>
+              <div v-if="item.last_resource_check" class="text-caption text-medium-emphasis mt-1">上次查：{{ formatLogTime(item.last_resource_check) }}</div>
+            </template>
             <template #item.actions="{ item }"><VBtn size="small" color="error" variant="tonal" @click="runAction('remove_queue', { key: item.key })">取消下载</VBtn></template>
           </VDataTable>
         </VCardText>

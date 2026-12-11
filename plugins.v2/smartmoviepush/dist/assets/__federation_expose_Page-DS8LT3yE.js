@@ -100,142 +100,146 @@ const _hoisted_63 = { class: "d-flex align-center justify-space-between flex-wra
 const _hoisted_64 = { class: "d-flex align-center ga-2" };
 const _hoisted_65 = { class: "text-caption text-no-wrap" };
 const _hoisted_66 = { class: "d-flex ga-2 mb-3" };
-const _hoisted_67 = { class: "d-flex flex-wrap ga-2 mb-3" };
-const _hoisted_68 = { class: "d-flex flex-wrap align-center ga-2 mb-3" };
-const _hoisted_69 = { class: "text-caption text-medium-emphasis mb-2" };
-const _hoisted_70 = { class: "d-flex align-center justify-end ga-3 mt-3" };
-const _hoisted_71 = { class: "text-caption" };
-const _hoisted_72 = {
+const _hoisted_67 = {
+  key: 4,
+  class: "text-caption text-medium-emphasis mt-1"
+};
+const _hoisted_68 = { class: "d-flex flex-wrap ga-2 mb-3" };
+const _hoisted_69 = { class: "d-flex flex-wrap align-center ga-2 mb-3" };
+const _hoisted_70 = { class: "text-caption text-medium-emphasis mb-2" };
+const _hoisted_71 = { class: "d-flex align-center justify-end ga-3 mt-3" };
+const _hoisted_72 = { class: "text-caption" };
+const _hoisted_73 = {
   key: 0,
   class: "monthly-task-row pa-4 mb-3"
 };
-const _hoisted_73 = { class: "text-subtitle-1 mb-3" };
-const _hoisted_74 = { class: "d-flex flex-wrap align-center ga-3" };
-const _hoisted_75 = {
+const _hoisted_74 = { class: "text-subtitle-1 mb-3" };
+const _hoisted_75 = { class: "d-flex flex-wrap align-center ga-3" };
+const _hoisted_76 = {
   key: 0,
   class: "text-caption text-warning mt-2"
 };
-const _hoisted_76 = { class: "d-flex flex-wrap align-center justify-space-between ga-2" };
-const _hoisted_77 = { class: "text-caption" };
-const _hoisted_78 = {
+const _hoisted_77 = { class: "d-flex flex-wrap align-center justify-space-between ga-2" };
+const _hoisted_78 = { class: "text-caption" };
+const _hoisted_79 = {
   key: 0,
   class: "text-error"
 };
-const _hoisted_79 = { class: "d-flex flex-wrap ga-2" };
-const _hoisted_80 = { class: "d-flex flex-wrap align-center ga-2 mb-3" };
-const _hoisted_81 = {
+const _hoisted_80 = { class: "d-flex flex-wrap ga-2" };
+const _hoisted_81 = { class: "d-flex flex-wrap align-center ga-2 mb-3" };
+const _hoisted_82 = {
   key: 0,
   class: "d-flex flex-wrap align-center justify-start ga-2 mb-3"
 };
-const _hoisted_82 = { class: "text-caption text-medium-emphasis mb-3" };
-const _hoisted_83 = {
+const _hoisted_83 = { class: "text-caption text-medium-emphasis mb-3" };
+const _hoisted_84 = {
   key: 1,
   class: "text-caption mb-3"
 };
-const _hoisted_84 = {
+const _hoisted_85 = {
   key: 0,
   class: "text-error"
 };
-const _hoisted_85 = { class: "d-flex flex-wrap align-center ga-2 mb-3" };
-const _hoisted_86 = {
+const _hoisted_86 = { class: "d-flex flex-wrap align-center ga-2 mb-3" };
+const _hoisted_87 = {
   key: 2,
   class: "text-center text-medium-emphasis pa-8"
 };
-const _hoisted_87 = {
+const _hoisted_88 = {
   key: 3,
   class: "monthly-movie-list"
 };
-const _hoisted_88 = { class: "monthly-row-check" };
-const _hoisted_89 = {
+const _hoisted_89 = { class: "monthly-row-check" };
+const _hoisted_90 = {
   key: 1,
   class: "monthly-row-poster monthly-row-poster-empty"
 };
-const _hoisted_90 = { class: "monthly-row-main" };
-const _hoisted_91 = ["href"];
-const _hoisted_92 = {
+const _hoisted_91 = { class: "monthly-row-main" };
+const _hoisted_92 = ["href"];
+const _hoisted_93 = {
   key: 0,
   class: "monthly-row-subtitle"
 };
-const _hoisted_93 = { class: "monthly-row-subtitle" };
-const _hoisted_94 = { class: "monthly-row-score" };
-const _hoisted_95 = { class: "monthly-row-votes" };
-const _hoisted_96 = { class: "d-flex align-center justify-end ga-3 mt-3" };
-const _hoisted_97 = { class: "text-caption" };
-const _hoisted_98 = { class: "d-flex ga-2 mb-3" };
+const _hoisted_94 = { class: "monthly-row-subtitle" };
+const _hoisted_95 = { class: "monthly-row-score" };
+const _hoisted_96 = { class: "monthly-row-votes" };
+const _hoisted_97 = { class: "d-flex align-center justify-end ga-3 mt-3" };
+const _hoisted_98 = { class: "text-caption" };
 const _hoisted_99 = { class: "d-flex ga-2 mb-3" };
-const _hoisted_100 = { class: "text-caption text-medium-emphasis mb-2" };
-const _hoisted_101 = { class: "text-no-wrap" };
-const _hoisted_102 = {
+const _hoisted_100 = { class: "d-flex ga-2 mb-3" };
+const _hoisted_101 = { class: "text-caption text-medium-emphasis mb-2" };
+const _hoisted_102 = { class: "text-no-wrap" };
+const _hoisted_103 = {
   key: 1,
   class: "text-body-2 text-medium-emphasis py-4"
 };
-const _hoisted_103 = { class: "d-flex flex-wrap align-center ga-3 mb-3" };
-const _hoisted_104 = {
+const _hoisted_104 = { class: "d-flex flex-wrap align-center ga-3 mb-3" };
+const _hoisted_105 = {
   key: 0,
   class: "mb-3"
 };
-const _hoisted_105 = { class: "d-flex flex-wrap align-center ga-2 mt-2" };
-const _hoisted_106 = { class: "d-flex align-center justify-space-between px-4 py-3 border-b" };
-const _hoisted_107 = { class: "d-flex flex-wrap align-center ga-2" };
-const _hoisted_108 = { class: "d-flex flex-wrap align-center ga-2 mb-3" };
-const _hoisted_109 = { class: "d-flex flex-wrap align-center justify-space-between ga-2 mb-3" };
-const _hoisted_110 = { class: "d-flex flex-wrap align-center ga-2" };
-const _hoisted_111 = { class: "text-caption text-medium-emphasis" };
-const _hoisted_112 = {
+const _hoisted_106 = { class: "d-flex flex-wrap align-center ga-2 mt-2" };
+const _hoisted_107 = { class: "d-flex align-center justify-space-between px-4 py-3 border-b" };
+const _hoisted_108 = { class: "d-flex flex-wrap align-center ga-2" };
+const _hoisted_109 = { class: "d-flex flex-wrap align-center ga-2 mb-3" };
+const _hoisted_110 = { class: "d-flex flex-wrap align-center justify-space-between ga-2 mb-3" };
+const _hoisted_111 = { class: "d-flex flex-wrap align-center ga-2" };
+const _hoisted_112 = { class: "text-caption text-medium-emphasis" };
+const _hoisted_113 = {
   key: 2,
   class: "text-center text-medium-emphasis pa-10"
 };
-const _hoisted_113 = {
+const _hoisted_114 = {
   key: 3,
   class: "text-center text-medium-emphasis pa-10"
 };
-const _hoisted_114 = {
+const _hoisted_115 = {
   key: 4,
   class: "mp-poster-grid"
 };
-const _hoisted_115 = ["onClick"];
-const _hoisted_116 = ["src", "alt"];
-const _hoisted_117 = {
+const _hoisted_116 = ["onClick"];
+const _hoisted_117 = ["src", "alt"];
+const _hoisted_118 = {
   key: 1,
   class: "mp-poster-empty"
 };
-const _hoisted_118 = { class: "text-caption mt-1 px-2 text-center" };
-const _hoisted_119 = { class: "mp-badge-left" };
-const _hoisted_120 = { class: "mp-badge-score" };
-const _hoisted_121 = {
+const _hoisted_119 = { class: "text-caption mt-1 px-2 text-center" };
+const _hoisted_120 = { class: "mp-badge-left" };
+const _hoisted_121 = { class: "mp-badge-score" };
+const _hoisted_122 = {
   key: 2,
   class: "mp-emby-circle",
   title: "已在媒体库入库"
 };
-const _hoisted_122 = ["title", "onClick"];
-const _hoisted_123 = { key: 0 };
-const _hoisted_124 = { class: "mp-poster-hover" };
-const _hoisted_125 = { class: "mp-hover-year" };
-const _hoisted_126 = { class: "mp-hover-title" };
-const _hoisted_127 = { class: "mp-hover-overview" };
-const _hoisted_128 = { class: "mp-hover-actions" };
-const _hoisted_129 = ["onClick"];
+const _hoisted_123 = ["title", "onClick"];
+const _hoisted_124 = { key: 0 };
+const _hoisted_125 = { class: "mp-poster-hover" };
+const _hoisted_126 = { class: "mp-hover-year" };
+const _hoisted_127 = { class: "mp-hover-title" };
+const _hoisted_128 = { class: "mp-hover-overview" };
+const _hoisted_129 = { class: "mp-hover-actions" };
 const _hoisted_130 = ["onClick"];
 const _hoisted_131 = ["onClick"];
 const _hoisted_132 = ["onClick"];
-const _hoisted_133 = {
+const _hoisted_133 = ["onClick"];
+const _hoisted_134 = {
   key: 5,
   class: "d-flex align-center justify-end ga-2 mt-4"
 };
-const _hoisted_134 = { class: "text-caption" };
-const _hoisted_135 = { class: "d-flex flex-wrap ga-4" };
-const _hoisted_136 = ["src"];
-const _hoisted_137 = { class: "flex-1 min-w-0" };
-const _hoisted_138 = { class: "d-flex flex-wrap align-center ga-2 mb-2" };
-const _hoisted_139 = {
+const _hoisted_135 = { class: "text-caption" };
+const _hoisted_136 = { class: "d-flex flex-wrap ga-4" };
+const _hoisted_137 = ["src"];
+const _hoisted_138 = { class: "flex-1 min-w-0" };
+const _hoisted_139 = { class: "d-flex flex-wrap align-center ga-2 mb-2" };
+const _hoisted_140 = {
   key: 0,
   class: "text-caption text-medium-emphasis mb-2"
 };
-const _hoisted_140 = {
+const _hoisted_141 = {
   class: "text-body-2 mb-3",
   style: {"line-height":"1.6"}
 };
-const _hoisted_141 = { class: "d-flex flex-wrap ga-2" };
+const _hoisted_142 = { class: "d-flex flex-wrap ga-2" };
 
 const {computed,nextTick,onMounted,onUnmounted,ref,watch} = await importShared('vue');
 
@@ -1145,9 +1149,10 @@ const visibleNoResourceItems = computed(() => dialogSource.value === 'annual' ? 
 const diskGuard = computed(() => state.value.disk_guard || {});
 const queueHeaders = [
   { title: '影片', key: 'title' },
-  { title: '加入时间', key: 'created_at', width: 180 },
-  { title: '重试', key: 'attempts', width: 80 },
-  { title: '操作', key: 'actions', sortable: false, width: 120 },
+  { title: '当前进度 / 状态', key: 'progress_status', sortable: false, width: 260 },
+  { title: '加入时间', key: 'created_at', width: 165 },
+  { title: '重试', key: 'attempts', width: 70 },
+  { title: '操作', key: 'actions', sortable: false, width: 110 },
 ];
 const noResourceHeaders = [
   { title: '影片', key: 'title' },
@@ -1460,7 +1465,7 @@ return (_ctx, _cache) => {
                 onClick: openUpgradeDialog
               }, {
                 default: _withCtx(() => [
-                  _createTextVNode("v" + _toDisplayString(summary.value.plugin_version || '1.0.3'), 1)
+                  _createTextVNode("v" + _toDisplayString(summary.value.plugin_version || '1.0.4'), 1)
                 ]),
                 _: 1
               })
@@ -2702,6 +2707,20 @@ return (_ctx, _cache) => {
                           }),
                           _createVNode(_component_VCardText, null, {
                             default: _withCtx(() => [
+                              (state.value.active_search)
+                                ? (_openBlock(), _createBlock(_component_VAlert, {
+                                    key: 0,
+                                    type: "info",
+                                    variant: "tonal",
+                                    density: "compact",
+                                    class: "mb-3"
+                                  }, {
+                                    default: _withCtx(() => [
+                                      _createTextVNode(" 🔍 当前正在站点 [" + _toDisplayString(state.value.active_search.sites) + "] 搜索 TMDB " + _toDisplayString(state.value.active_search.tmdb_id) + " 的可用资源… ", 1)
+                                    ]),
+                                    _: 1
+                                  }))
+                                : _createCommentVNode("", true),
                               _createElementVNode("div", _hoisted_66, [
                                 _createVNode(_component_VTextField, {
                                   modelValue: queueSearch.value,
@@ -2732,6 +2751,60 @@ return (_ctx, _cache) => {
                                 density: "compact",
                                 hover: ""
                               }, {
+                                "item.progress_status": _withCtx(({ item }) => [
+                                  (state.value.active_search && String(state.value.active_search.tmdb_id) === String(item.tmdb_id))
+                                    ? (_openBlock(), _createBlock(_component_VChip, {
+                                        key: 0,
+                                        size: "small",
+                                        color: "info",
+                                        variant: "flat"
+                                      }, {
+                                        default: _withCtx(() => [
+                                          _createTextVNode(" 🔍 正在搜索 " + _toDisplayString(state.value.active_search.sites) + "… ", 1)
+                                        ]),
+                                        _: 1
+                                      }))
+                                    : (Number(item.resource_misses || 0) > 0)
+                                      ? (_openBlock(), _createBlock(_component_VChip, {
+                                          key: 1,
+                                          size: "small",
+                                          color: "warning",
+                                          variant: "tonal",
+                                          title: item.last_error || ''
+                                        }, {
+                                          default: _withCtx(() => [
+                                            _createTextVNode(" 无资源 (" + _toDisplayString(item.resource_misses) + "/3) · 冷却中 ", 1)
+                                          ]),
+                                          _: 2
+                                        }, 1032, ["title"]))
+                                      : (item.last_error)
+                                        ? (_openBlock(), _createBlock(_component_VChip, {
+                                            key: 2,
+                                            size: "small",
+                                            color: "error",
+                                            variant: "tonal",
+                                            title: item.last_error
+                                          }, {
+                                            default: _withCtx(() => [
+                                              _createTextVNode(_toDisplayString(String(item.last_error).slice(0, 18)), 1)
+                                            ]),
+                                            _: 2
+                                          }, 1032, ["title"]))
+                                        : (_openBlock(), _createBlock(_component_VChip, {
+                                            key: 3,
+                                            size: "small",
+                                            color: "secondary",
+                                            variant: "tonal"
+                                          }, {
+                                            default: _withCtx(() => [...(_cache[184] || (_cache[184] = [
+                                              _createTextVNode("排队等候搜索", -1)
+                                            ]))]),
+                                            _: 1
+                                          })),
+                                  (item.last_resource_check)
+                                    ? (_openBlock(), _createElementBlock("div", _hoisted_67, "上次查：" + _toDisplayString(formatLogTime(item.last_resource_check)), 1))
+                                    : _createCommentVNode("", true)
+                                ]),
                                 "item.actions": _withCtx(({ item }) => [
                                   _createVNode(_component_VBtn, {
                                     size: "small",
@@ -2739,7 +2812,7 @@ return (_ctx, _cache) => {
                                     variant: "tonal",
                                     onClick: $event => (runAction('remove_queue', { key: item.key }))
                                   }, {
-                                    default: _withCtx(() => [...(_cache[184] || (_cache[184] = [
+                                    default: _withCtx(() => [...(_cache[185] || (_cache[185] = [
                                       _createTextVNode("取消下载", -1)
                                     ]))]),
                                     _: 1
@@ -2770,7 +2843,7 @@ return (_ctx, _cache) => {
                                   density: "compact",
                                   class: "mb-3"
                                 }, {
-                                  default: _withCtx(() => [...(_cache[185] || (_cache[185] = [
+                                  default: _withCtx(() => [...(_cache[186] || (_cache[186] = [
                                     _createTextVNode("连续 3 次没有符合 MoviePilot 规则的资源后移到这里，不再占用等候队列。重查沿用站点搜索间隔与安全额度；找到资源后加入原来源的等候下载队列。", -1)
                                   ]))]),
                                   _: 1
@@ -2789,7 +2862,7 @@ return (_ctx, _cache) => {
                                       _: 1
                                     }, 8, ["type"]))
                                   : _createCommentVNode("", true),
-                                _createElementVNode("div", _hoisted_67, [
+                                _createElementVNode("div", _hoisted_68, [
                                   _createVNode(_component_VTextField, {
                                     modelValue: noResourceSearch.value,
                                     "onUpdate:modelValue": _cache[62] || (_cache[62] = $event => ((noResourceSearch).value = $event)),
@@ -2816,7 +2889,7 @@ return (_ctx, _cache) => {
                                     disabled: !visibleNoResourceItems.value.length || state.value.resource_recheck?.running,
                                     onClick: _cache[64] || (_cache[64] = $event => (runAction('recheck_no_resource', { source: dialogSource.value })))
                                   }, {
-                                    default: _withCtx(() => [...(_cache[186] || (_cache[186] = [
+                                    default: _withCtx(() => [...(_cache[187] || (_cache[187] = [
                                       _createTextVNode("重查当前分类全部", -1)
                                     ]))]),
                                     _: 1
@@ -2827,7 +2900,7 @@ return (_ctx, _cache) => {
                                     disabled: !noResourceSelected.value.length,
                                     onClick: _cache[65] || (_cache[65] = $event => (runAction('remove_no_resource', { keys: noResourceSelected.value })))
                                   }, {
-                                    default: _withCtx(() => [...(_cache[187] || (_cache[187] = [
+                                    default: _withCtx(() => [...(_cache[188] || (_cache[188] = [
                                       _createTextVNode("移除选中", -1)
                                     ]))]),
                                     _: 1
@@ -2857,7 +2930,7 @@ return (_ctx, _cache) => {
                                       disabled: state.value.resource_recheck?.running,
                                       onClick: $event => (runAction('recheck_no_resource', { keys: [item.key] }))
                                     }, {
-                                      default: _withCtx(() => [...(_cache[188] || (_cache[188] = [
+                                      default: _withCtx(() => [...(_cache[189] || (_cache[189] = [
                                         _createTextVNode("搜索资源", -1)
                                       ]))]),
                                       _: 1
@@ -2904,7 +2977,7 @@ return (_ctx, _cache) => {
                                     ]),
                                     _: 1
                                   }, 8, ["modelValue"]),
-                                  _createElementVNode("div", _hoisted_68, [
+                                  _createElementVNode("div", _hoisted_69, [
                                     _createVNode(_component_VSelect, {
                                       modelValue: historyPeriod.value,
                                       "onUpdate:modelValue": _cache[69] || (_cache[69] = $event => ((historyPeriod).value = $event)),
@@ -2950,13 +3023,13 @@ return (_ctx, _cache) => {
                                       loading: historyBusy.value,
                                       onClick: loadHistory
                                     }, {
-                                      default: _withCtx(() => [...(_cache[189] || (_cache[189] = [
+                                      default: _withCtx(() => [...(_cache[190] || (_cache[190] = [
                                         _createTextVNode("刷新", -1)
                                       ]))]),
                                       _: 1
                                     }, 8, ["loading"])
                                   ]),
-                                  _createElementVNode("div", _hoisted_69, "当前列表 " + _toDisplayString(historyView.value.total || 0) + " 条；" + _toDisplayString(historySource.value === 'annual' ? '只显示明确标记为年度方式提交的任务；旧版未记录来源的任务不猜测归属。' : '仅统计本插件提交的任务，含历史归档。') + "默认每页 100 条。待入库＝下载完成、等待 MP 整理；已整理＝MP 已整理、等待上传及 Emby 扫描；已整理未入库＝整理超过 24 小时仍未在 Emby 找到，需排查上传、扫描或匹配情况。", 1),
+                                  _createElementVNode("div", _hoisted_70, "当前列表 " + _toDisplayString(historyView.value.total || 0) + " 条；" + _toDisplayString(historySource.value === 'annual' ? '只显示明确标记为年度方式提交的任务；旧版未记录来源的任务不猜测归属。' : '仅统计本插件提交的任务，含历史归档。') + "默认每页 100 条。待入库＝下载完成、等待 MP 整理；已整理＝MP 已整理、等待上传及 Emby 扫描；已整理未入库＝整理超过 24 小时仍未在 Emby 找到，需排查上传、扫描或匹配情况。", 1),
                                   _createVNode(_component_VDataTable, {
                                     headers: historyHeaders,
                                     items: historyView.value.items || [],
@@ -2979,15 +3052,15 @@ return (_ctx, _cache) => {
                                     ]),
                                     _: 1
                                   }, 8, ["items", "items-per-page"]),
-                                  _createElementVNode("div", _hoisted_70, [
-                                    _createElementVNode("span", _hoisted_71, "第 " + _toDisplayString(historyView.value.page || 1) + " / " + _toDisplayString(Math.max(1, Math.ceil((historyView.value.total || 0) / historyPageSize.value))) + " 页", 1),
+                                  _createElementVNode("div", _hoisted_71, [
+                                    _createElementVNode("span", _hoisted_72, "第 " + _toDisplayString(historyView.value.page || 1) + " / " + _toDisplayString(Math.max(1, Math.ceil((historyView.value.total || 0) / historyPageSize.value))) + " 页", 1),
                                     _createVNode(_component_VBtn, {
                                       size: "small",
                                       variant: "tonal",
                                       disabled: historyBusy.value || historyPage.value <= 1,
                                       onClick: _cache[73] || (_cache[73] = $event => (changeHistoryPage(-1)))
                                     }, {
-                                      default: _withCtx(() => [...(_cache[190] || (_cache[190] = [
+                                      default: _withCtx(() => [...(_cache[191] || (_cache[191] = [
                                         _createTextVNode("上一页", -1)
                                       ]))]),
                                       _: 1
@@ -2998,7 +3071,7 @@ return (_ctx, _cache) => {
                                       disabled: historyBusy.value || historyPage.value * historyPageSize.value >= (historyView.value.total || 0),
                                       onClick: _cache[74] || (_cache[74] = $event => (changeHistoryPage(1)))
                                     }, {
-                                      default: _withCtx(() => [...(_cache[191] || (_cache[191] = [
+                                      default: _withCtx(() => [...(_cache[192] || (_cache[192] = [
                                         _createTextVNode("下一页", -1)
                                       ]))]),
                                       _: 1
@@ -3022,9 +3095,9 @@ return (_ctx, _cache) => {
                                 _createVNode(_component_VCardText, null, {
                                   default: _withCtx(() => [
                                     (monthlyEditMode.value)
-                                      ? (_openBlock(), _createElementBlock("div", _hoisted_72, [
-                                          _createElementVNode("div", _hoisted_73, _toDisplayString(monthlyForm.value.task_id ? '修改任务并重扫' : '新建年度扫描'), 1),
-                                          _createElementVNode("div", _hoisted_74, [
+                                      ? (_openBlock(), _createElementBlock("div", _hoisted_73, [
+                                          _createElementVNode("div", _hoisted_74, _toDisplayString(monthlyForm.value.task_id ? '修改任务并重扫' : '新建年度扫描'), 1),
+                                          _createElementVNode("div", _hoisted_75, [
                                             _createVNode(_component_VTextField, {
                                               modelValue: monthlyForm.value.min_score,
                                               "onUpdate:modelValue": _cache[76] || (_cache[76] = $event => ((monthlyForm.value.min_score) = $event)),
@@ -3073,7 +3146,7 @@ return (_ctx, _cache) => {
                                                   size: "default",
                                                   onClick: _cache[78] || (_cache[78] = $event => (monthlyEditMode.value = false))
                                                 }, {
-                                                  default: _withCtx(() => [...(_cache[192] || (_cache[192] = [
+                                                  default: _withCtx(() => [...(_cache[193] || (_cache[193] = [
                                                     _createTextVNode("取消", -1)
                                                   ]))]),
                                                   _: 1
@@ -3081,7 +3154,7 @@ return (_ctx, _cache) => {
                                               : _createCommentVNode("", true)
                                           ]),
                                           (!monthlyForm.value.task_id && (state.value.monthly_tasks || []).length >= 5)
-                                            ? (_openBlock(), _createElementBlock("div", _hoisted_75, "已有 5 个任务，请先删除不需要的任务；已保存的月份名单不受删除影响。"))
+                                            ? (_openBlock(), _createElementBlock("div", _hoisted_76, "已有 5 个任务，请先删除不需要的任务；已保存的月份名单不受删除影响。"))
                                             : _createCommentVNode("", true)
                                         ]))
                                       : _createCommentVNode("", true),
@@ -3090,20 +3163,20 @@ return (_ctx, _cache) => {
                                         key: task.id,
                                         class: "monthly-task-row pa-3 mb-3"
                                       }, [
-                                        _createElementVNode("div", _hoisted_76, [
-                                          _createElementVNode("div", _hoisted_77, [
+                                        _createElementVNode("div", _hoisted_77, [
+                                          _createElementVNode("div", _hoisted_78, [
                                             _createTextVNode("扫描任务 ≥" + _toDisplayString(task.min_score) + " 分 · " + _toDisplayString(task.scan_progress || '等待扫描'), 1),
                                             (task.scan_error)
-                                              ? (_openBlock(), _createElementBlock("span", _hoisted_78, " · " + _toDisplayString(task.scan_error), 1))
+                                              ? (_openBlock(), _createElementBlock("span", _hoisted_79, " · " + _toDisplayString(task.scan_error), 1))
                                               : _createCommentVNode("", true)
                                           ]),
-                                          _createElementVNode("div", _hoisted_79, [
+                                          _createElementVNode("div", _hoisted_80, [
                                             _createVNode(_component_VBtn, {
                                               size: "default",
                                               variant: "tonal",
                                               onClick: $event => (editMonthly(task))
                                             }, {
-                                              default: _withCtx(() => [...(_cache[193] || (_cache[193] = [
+                                              default: _withCtx(() => [...(_cache[194] || (_cache[194] = [
                                                 _createTextVNode("编辑任务", -1)
                                               ]))]),
                                               _: 1
@@ -3114,7 +3187,7 @@ return (_ctx, _cache) => {
                                               disabled: task.scan_state === 'running',
                                               onClick: $event => (runAction('monthly_rescan', { task_id: task.id }))
                                             }, {
-                                              default: _withCtx(() => [...(_cache[194] || (_cache[194] = [
+                                              default: _withCtx(() => [...(_cache[195] || (_cache[195] = [
                                                 _createTextVNode("重扫", -1)
                                               ]))]),
                                               _: 1
@@ -3125,14 +3198,14 @@ return (_ctx, _cache) => {
                                               variant: "tonal",
                                               onClick: $event => (runAction('monthly_delete', { task_id: task.id }))
                                             }, {
-                                              default: _withCtx(() => [...(_cache[195] || (_cache[195] = [
+                                              default: _withCtx(() => [...(_cache[196] || (_cache[196] = [
                                                 _createTextVNode("删除任务", -1)
                                               ]))]),
                                               _: 1
                                             }, 8, ["onClick"])
                                           ])
                                         ]),
-                                        _cache[196] || (_cache[196] = _createElementVNode("div", { class: "text-caption text-medium-emphasis mt-2" }, "这里仅管理已保存的电影名单。勾选影片加入年度候选后，到首页控制推送。", -1))
+                                        _cache[197] || (_cache[197] = _createElementVNode("div", { class: "text-caption text-medium-emphasis mt-2" }, "这里仅管理已保存的电影名单。勾选影片加入年度候选后，到首页控制推送。", -1))
                                       ]))
                                     }), 128)),
                                     (monthlyArchiveYear.value && !selectedMonthTasks.value.length && !monthlyEditMode.value)
@@ -3143,7 +3216,7 @@ return (_ctx, _cache) => {
                                           class: "mb-3",
                                           onClick: _cache[79] || (_cache[79] = $event => (monthlyEditMode.value = true))
                                         }, {
-                                          default: _withCtx(() => [...(_cache[197] || (_cache[197] = [
+                                          default: _withCtx(() => [...(_cache[198] || (_cache[198] = [
                                             _createTextVNode("创建年度扫描任务", -1)
                                           ]))]),
                                           _: 1
@@ -3156,7 +3229,7 @@ return (_ctx, _cache) => {
                                           variant: "tonal",
                                           class: "mb-3"
                                         }, {
-                                          default: _withCtx(() => [...(_cache[198] || (_cache[198] = [
+                                          default: _withCtx(() => [...(_cache[199] || (_cache[199] = [
                                             _createTextVNode("此年度尚未扫描。设置最低评分和评价人数后点击“创建并扫描（不下载）”；完成后可勾选影片加入年度候选队列。", -1)
                                           ]))]),
                                           _: 1
@@ -3164,7 +3237,7 @@ return (_ctx, _cache) => {
                                       : _createCommentVNode("", true),
                                     (monthlyArchiveYear.value || monthlyTaskId.value)
                                       ? (_openBlock(), _createElementBlock(_Fragment, { key: 3 }, [
-                                          _createElementVNode("div", _hoisted_80, [
+                                          _createElementVNode("div", _hoisted_81, [
                                             _createVNode(_component_VTextField, {
                                               modelValue: monthlyMinScore.value,
                                               "onUpdate:modelValue": _cache[80] || (_cache[80] = $event => ((monthlyMinScore).value = $event)),
@@ -3235,36 +3308,36 @@ return (_ctx, _cache) => {
                                             }, null, 8, ["modelValue"])
                                           ]),
                                           (monthlyArchiveYear.value)
-                                            ? (_openBlock(), _createElementBlock("div", _hoisted_81, [
+                                            ? (_openBlock(), _createElementBlock("div", _hoisted_82, [
                                                 _createVNode(_component_VBtn, {
                                                   variant: "tonal",
                                                   loading: monthlyBusy.value,
                                                   onClick: _cache[87] || (_cache[87] = $event => (loadMonthly(true)))
                                                 }, {
-                                                  default: _withCtx(() => [...(_cache[199] || (_cache[199] = [
+                                                  default: _withCtx(() => [...(_cache[200] || (_cache[200] = [
                                                     _createTextVNode("立即核对 Emby", -1)
                                                   ]))]),
                                                   _: 1
                                                 }, 8, ["loading"])
                                               ]))
                                             : _createCommentVNode("", true),
-                                          _createElementVNode("div", _hoisted_82, "电影名单只读取 TMDB。勾选后先核对 Emby、MoviePilot 下载和随机等候队列；未重复的影片只进入年度候选。首页启动推送后才按年度独立空位逐部搜索 PT 并提交，不占随机下载名额。" + _toDisplayString(monthlyView.value.emby_fresh ? '' : 'Emby 暂不可用，当前显示最近记录。'), 1),
+                                          _createElementVNode("div", _hoisted_83, "电影名单只读取 TMDB。勾选后先核对 Emby、MoviePilot 下载和随机等候队列；未重复的影片只进入年度候选。首页启动推送后才按年度独立空位逐部搜索 PT 并提交，不占随机下载名额。" + _toDisplayString(monthlyView.value.emby_fresh ? '' : 'Emby 暂不可用，当前显示最近记录。'), 1),
                                           (monthlyView.value.batch_progress?.total)
-                                            ? (_openBlock(), _createElementBlock("div", _hoisted_83, [
+                                            ? (_openBlock(), _createElementBlock("div", _hoisted_84, [
                                                 _createTextVNode("批量下载：已处理 " + _toDisplayString(monthlyView.value.batch_progress.done || 0) + "/" + _toDisplayString(monthlyView.value.batch_progress.total) + " · 已提交 " + _toDisplayString(monthlyView.value.batch_progress.submitted || 0) + " · 等候 " + _toDisplayString(monthlyView.value.batch_progress.queued || 0) + " · 跳过 " + _toDisplayString(monthlyView.value.batch_progress.skipped || 0) + " · 失败 " + _toDisplayString(monthlyView.value.batch_progress.errors || 0), 1),
                                                 (monthlyView.value.batch_progress.message)
-                                                  ? (_openBlock(), _createElementBlock("span", _hoisted_84, " · " + _toDisplayString(monthlyView.value.batch_progress.message), 1))
+                                                  ? (_openBlock(), _createElementBlock("span", _hoisted_85, " · " + _toDisplayString(monthlyView.value.batch_progress.message), 1))
                                                   : _createCommentVNode("", true)
                                               ]))
                                             : _createCommentVNode("", true),
-                                          _createElementVNode("div", _hoisted_85, [
+                                          _createElementVNode("div", _hoisted_86, [
                                             _createVNode(_component_VBtn, {
                                               size: "small",
                                               variant: "tonal",
                                               disabled: !(monthlyView.value.items || []).some(monthlyCanDownload),
                                               onClick: selectMonthlyPage
                                             }, {
-                                              default: _withCtx(() => [...(_cache[200] || (_cache[200] = [
+                                              default: _withCtx(() => [...(_cache[201] || (_cache[201] = [
                                                 _createTextVNode("全选当前页", -1)
                                               ]))]),
                                               _: 1
@@ -3275,7 +3348,7 @@ return (_ctx, _cache) => {
                                               disabled: !monthlySelected.value.length,
                                               onClick: _cache[88] || (_cache[88] = $event => (monthlySelected.value = []))
                                             }, {
-                                              default: _withCtx(() => [...(_cache[201] || (_cache[201] = [
+                                              default: _withCtx(() => [...(_cache[202] || (_cache[202] = [
                                                 _createTextVNode("清空选择", -1)
                                               ]))]),
                                               _: 1
@@ -3293,14 +3366,14 @@ return (_ctx, _cache) => {
                                             }, 8, ["disabled"])
                                           ]),
                                           (!monthlyView.value.items?.length)
-                                            ? (_openBlock(), _createElementBlock("div", _hoisted_86, "暂无符合当前筛选条件的电影"))
-                                            : (_openBlock(), _createElementBlock("div", _hoisted_87, [
+                                            ? (_openBlock(), _createElementBlock("div", _hoisted_87, "暂无符合当前筛选条件的电影"))
+                                            : (_openBlock(), _createElementBlock("div", _hoisted_88, [
                                                 (_openBlock(true), _createElementBlock(_Fragment, null, _renderList(monthlyView.value.items, (item) => {
                                                   return (_openBlock(), _createElementBlock("div", {
                                                     key: item.tmdb_id,
                                                     class: "monthly-movie-row"
                                                   }, [
-                                                    _createElementVNode("div", _hoisted_88, [
+                                                    _createElementVNode("div", _hoisted_89, [
                                                       _createVNode(_component_VCheckboxBtn, {
                                                         "model-value": monthlySelected.value.includes(String(item.tmdb_id)),
                                                         disabled: !monthlyCanDownload(item),
@@ -3317,27 +3390,27 @@ return (_ctx, _cache) => {
                                                           cover: "",
                                                           class: "monthly-row-poster"
                                                         }, null, 8, ["src"]))
-                                                      : (_openBlock(), _createElementBlock("div", _hoisted_89, [
+                                                      : (_openBlock(), _createElementBlock("div", _hoisted_90, [
                                                           _createVNode(_component_VIcon, {
                                                             icon: "mdi-movie-open",
                                                             size: "23"
                                                           })
                                                         ])),
-                                                    _createElementVNode("div", _hoisted_90, [
+                                                    _createElementVNode("div", _hoisted_91, [
                                                       _createElementVNode("a", {
                                                         class: "monthly-row-title",
                                                         href: `https://www.themoviedb.org/movie/${item.tmdb_id}?language=zh-CN`,
                                                         target: "_blank",
                                                         rel: "noopener noreferrer"
-                                                      }, _toDisplayString(movieTitle(item)) + " (" + _toDisplayString(item.year) + ")", 9, _hoisted_91),
+                                                      }, _toDisplayString(movieTitle(item)) + " (" + _toDisplayString(item.year) + ")", 9, _hoisted_92),
                                                       (item.original_title && item.original_title !== movieTitle(item))
-                                                        ? (_openBlock(), _createElementBlock("div", _hoisted_92, _toDisplayString(item.original_title), 1))
+                                                        ? (_openBlock(), _createElementBlock("div", _hoisted_93, _toDisplayString(item.original_title), 1))
                                                         : _createCommentVNode("", true),
-                                                      _createElementVNode("div", _hoisted_93, _toDisplayString(item.release_date || '日期未知'), 1)
+                                                      _createElementVNode("div", _hoisted_94, _toDisplayString(item.release_date || '日期未知'), 1)
                                                     ]),
-                                                    _createElementVNode("div", _hoisted_94, [
+                                                    _createElementVNode("div", _hoisted_95, [
                                                       _createTextVNode("⭐ " + _toDisplayString(Number(item.score || 0).toFixed(1)), 1),
-                                                      _createElementVNode("span", _hoisted_95, _toDisplayString(item.vote_count || 0) + " 人评价", 1)
+                                                      _createElementVNode("span", _hoisted_96, _toDisplayString(item.vote_count || 0) + " 人评价", 1)
                                                     ]),
                                                     _createVNode(_component_VChip, {
                                                       size: "small",
@@ -3352,15 +3425,15 @@ return (_ctx, _cache) => {
                                                   ]))
                                                 }), 128))
                                               ])),
-                                          _createElementVNode("div", _hoisted_96, [
-                                            _createElementVNode("span", _hoisted_97, "第 " + _toDisplayString(monthlyView.value.page || 1) + " / " + _toDisplayString(Math.max(1, Math.ceil((monthlyView.value.total || 0) / monthlyPageSize.value))) + " 页，共 " + _toDisplayString(monthlyView.value.total || 0) + " 部", 1),
+                                          _createElementVNode("div", _hoisted_97, [
+                                            _createElementVNode("span", _hoisted_98, "第 " + _toDisplayString(monthlyView.value.page || 1) + " / " + _toDisplayString(Math.max(1, Math.ceil((monthlyView.value.total || 0) / monthlyPageSize.value))) + " 页，共 " + _toDisplayString(monthlyView.value.total || 0) + " 部", 1),
                                             _createVNode(_component_VBtn, {
                                               size: "small",
                                               variant: "tonal",
                                               disabled: monthlyBusy.value || monthlyPage.value <= 1,
                                               onClick: _cache[89] || (_cache[89] = $event => {monthlyPage.value--; loadMonthly();})
                                             }, {
-                                              default: _withCtx(() => [...(_cache[202] || (_cache[202] = [
+                                              default: _withCtx(() => [...(_cache[203] || (_cache[203] = [
                                                 _createTextVNode("上一页", -1)
                                               ]))]),
                                               _: 1
@@ -3371,7 +3444,7 @@ return (_ctx, _cache) => {
                                               disabled: monthlyBusy.value || monthlyPage.value * monthlyPageSize.value >= (monthlyView.value.total || 0),
                                               onClick: _cache[90] || (_cache[90] = $event => {monthlyPage.value++; loadMonthly();})
                                             }, {
-                                              default: _withCtx(() => [...(_cache[203] || (_cache[203] = [
+                                              default: _withCtx(() => [...(_cache[204] || (_cache[204] = [
                                                 _createTextVNode("下一页", -1)
                                               ]))]),
                                               _: 1
@@ -3396,7 +3469,7 @@ return (_ctx, _cache) => {
                                   }),
                                   _createVNode(_component_VCardText, null, {
                                     default: _withCtx(() => [
-                                      _createElementVNode("div", _hoisted_98, [
+                                      _createElementVNode("div", _hoisted_99, [
                                         _createVNode(_component_VTextField, {
                                           modelValue: suppressedSearch.value,
                                           "onUpdate:modelValue": _cache[92] || (_cache[92] = $event => ((suppressedSearch).value = $event)),
@@ -3410,7 +3483,7 @@ return (_ctx, _cache) => {
                                           variant: "tonal",
                                           onClick: _cache[93] || (_cache[93] = $event => (runAction('clear_suppressed')))
                                         }, {
-                                          default: _withCtx(() => [...(_cache[204] || (_cache[204] = [
+                                          default: _withCtx(() => [...(_cache[205] || (_cache[205] = [
                                             _createTextVNode("批量取消", -1)
                                           ]))]),
                                           _: 1
@@ -3433,7 +3506,7 @@ return (_ctx, _cache) => {
                                             variant: "tonal",
                                             onClick: $event => (runAction('remove_suppressed', { tmdb_id: item.tmdb_id }))
                                           }, {
-                                            default: _withCtx(() => [...(_cache[205] || (_cache[205] = [
+                                            default: _withCtx(() => [...(_cache[206] || (_cache[206] = [
                                               _createTextVNode("取消排除", -1)
                                             ]))]),
                                             _: 1
@@ -3463,7 +3536,7 @@ return (_ctx, _cache) => {
                                           variant: "tonal",
                                           class: "mb-3"
                                         }, {
-                                          default: _withCtx(() => [...(_cache[206] || (_cache[206] = [
+                                          default: _withCtx(() => [...(_cache[207] || (_cache[207] = [
                                             _createTextVNode("这里的种子没有删除；空间清理到恢复线后，在硬盘保护卡片点击“恢复添加/下载”。", -1)
                                           ]))]),
                                           _: 1
@@ -3493,7 +3566,7 @@ return (_ctx, _cache) => {
                                       }),
                                       _createVNode(_component_VCardText, null, {
                                         default: _withCtx(() => [
-                                          _createElementVNode("div", _hoisted_99, [
+                                          _createElementVNode("div", _hoisted_100, [
                                             _createVNode(_component_VTextField, {
                                               modelValue: logSearch.value,
                                               "onUpdate:modelValue": _cache[96] || (_cache[96] = $event => ((logSearch).value = $event)),
@@ -3508,7 +3581,7 @@ return (_ctx, _cache) => {
                                               loading: logsRefreshing.value,
                                               onClick: refreshLogs
                                             }, {
-                                              default: _withCtx(() => [...(_cache[207] || (_cache[207] = [
+                                              default: _withCtx(() => [...(_cache[208] || (_cache[208] = [
                                                 _createTextVNode("刷新", -1)
                                               ]))]),
                                               _: 1
@@ -3518,13 +3591,13 @@ return (_ctx, _cache) => {
                                               variant: "tonal",
                                               onClick: _cache[97] || (_cache[97] = $event => (runAction('clear_logs', { source: logSource.value })))
                                             }, {
-                                              default: _withCtx(() => [...(_cache[208] || (_cache[208] = [
+                                              default: _withCtx(() => [...(_cache[209] || (_cache[209] = [
                                                 _createTextVNode("清空当前日志", -1)
                                               ]))]),
                                               _: 1
                                             })
                                           ]),
-                                          _createElementVNode("div", _hoisted_100, "共 " + _toDisplayString(visibleLogs.value.length) + " 条，包含定时任务及运行过程；每 5 秒自动刷新。" + _toDisplayString(logsRefreshedAt.value ? `最近刷新：${logsRefreshedAt.value}。` : ''), 1),
+                                          _createElementVNode("div", _hoisted_101, "共 " + _toDisplayString(visibleLogs.value.length) + " 条，包含定时任务及运行过程；每 5 秒自动刷新。" + _toDisplayString(logsRefreshedAt.value ? `最近刷新：${logsRefreshedAt.value}。` : ''), 1),
                                           _createVNode(_component_VDataTable, {
                                             headers: logHeaders,
                                             items: visibleLogs.value,
@@ -3535,7 +3608,7 @@ return (_ctx, _cache) => {
                                             hover: ""
                                           }, {
                                             "item.created_at": _withCtx(({ item }) => [
-                                              _createElementVNode("span", _hoisted_101, _toDisplayString(formatLogTime(item.created_at)), 1)
+                                              _createElementVNode("span", _hoisted_102, _toDisplayString(formatLogTime(item.created_at)), 1)
                                             ]),
                                             _: 1
                                           }, 8, ["items", "search"])
@@ -3571,10 +3644,10 @@ return (_ctx, _cache) => {
                                                 }))
                                               : _createCommentVNode("", true),
                                             (upgradeBusy.value && !upgradeInfo.value)
-                                              ? (_openBlock(), _createElementBlock("div", _hoisted_102, "正在从 GitHub 获取最新版本信息..."))
+                                              ? (_openBlock(), _createElementBlock("div", _hoisted_103, "正在从 GitHub 获取最新版本信息..."))
                                               : (upgradeInfo.value)
                                                 ? (_openBlock(), _createElementBlock(_Fragment, { key: 2 }, [
-                                                    _createElementVNode("div", _hoisted_103, [
+                                                    _createElementVNode("div", _hoisted_104, [
                                                       _createVNode(_component_VChip, {
                                                         size: "small",
                                                         variant: "tonal",
@@ -3602,7 +3675,7 @@ return (_ctx, _cache) => {
                                                             color: "warning",
                                                             variant: "flat"
                                                           }, {
-                                                            default: _withCtx(() => [...(_cache[209] || (_cache[209] = [
+                                                            default: _withCtx(() => [...(_cache[210] || (_cache[210] = [
                                                               _createTextVNode("发现新版本", -1)
                                                             ]))]),
                                                             _: 1
@@ -3613,15 +3686,15 @@ return (_ctx, _cache) => {
                                                             color: "success",
                                                             variant: "tonal"
                                                           }, {
-                                                            default: _withCtx(() => [...(_cache[210] || (_cache[210] = [
+                                                            default: _withCtx(() => [...(_cache[211] || (_cache[211] = [
                                                               _createTextVNode("已是最新版", -1)
                                                             ]))]),
                                                             _: 1
                                                           }))
                                                     ]),
                                                     (upgradeInfo.value.history?.length)
-                                                      ? (_openBlock(), _createElementBlock("div", _hoisted_104, [
-                                                          _cache[211] || (_cache[211] = _createElementVNode("div", { class: "text-subtitle-2 mb-2" }, "最近更新记录", -1)),
+                                                      ? (_openBlock(), _createElementBlock("div", _hoisted_105, [
+                                                          _cache[212] || (_cache[212] = _createElementVNode("div", { class: "text-subtitle-2 mb-2" }, "最近更新记录", -1)),
                                                           (_openBlock(true), _createElementBlock(_Fragment, null, _renderList(upgradeInfo.value.history, (item) => {
                                                             return (_openBlock(), _createElementBlock("div", {
                                                               key: item.version,
@@ -3635,7 +3708,7 @@ return (_ctx, _cache) => {
                                                       : _createCommentVNode("", true)
                                                   ], 64))
                                                 : _createCommentVNode("", true),
-                                            _createElementVNode("div", _hoisted_105, [
+                                            _createElementVNode("div", _hoisted_106, [
                                               _createVNode(_component_VBtn, {
                                                 color: "primary",
                                                 variant: "flat",
@@ -3654,13 +3727,13 @@ return (_ctx, _cache) => {
                                                 disabled: upgradeInstalling.value,
                                                 onClick: checkPluginUpdate
                                               }, {
-                                                default: _withCtx(() => [...(_cache[212] || (_cache[212] = [
+                                                default: _withCtx(() => [...(_cache[213] || (_cache[213] = [
                                                   _createTextVNode("重新检查", -1)
                                                 ]))]),
                                                 _: 1
                                               }, 8, ["loading", "disabled"])
                                             ]),
-                                            _cache[213] || (_cache[213] = _createElementVNode("div", { class: "text-caption text-medium-emphasis mt-3" }, "升级完成后插件会自动重载；如果界面有更新，请按 Ctrl+Shift+R 刷新浏览器页面。", -1))
+                                            _cache[214] || (_cache[214] = _createElementVNode("div", { class: "text-caption text-medium-emphasis mt-3" }, "升级完成后插件会自动重载；如果界面有更新，请按 Ctrl+Shift+R 刷新浏览器页面。", -1))
                                           ]),
                                           _: 1
                                         })
@@ -3681,9 +3754,9 @@ return (_ctx, _cache) => {
               default: _withCtx(() => [
                 _createVNode(_component_VCard, { class: "catalog-wall-dialog" }, {
                   default: _withCtx(() => [
-                    _createElementVNode("div", _hoisted_106, [
-                      _createElementVNode("div", _hoisted_107, [
-                        _cache[214] || (_cache[214] = _createElementVNode("span", { class: "text-h6 font-weight-bold" }, "电影片库海报墙", -1)),
+                    _createElementVNode("div", _hoisted_107, [
+                      _createElementVNode("div", _hoisted_108, [
+                        _cache[215] || (_cache[215] = _createElementVNode("span", { class: "text-h6 font-weight-bold" }, "电影片库海报墙", -1)),
                         _createVNode(_component_VChip, {
                           size: "x-small",
                           variant: "tonal",
@@ -3756,7 +3829,7 @@ return (_ctx, _cache) => {
                               _: 1
                             }))
                           : _createCommentVNode("", true),
-                        _createElementVNode("div", _hoisted_108, [
+                        _createElementVNode("div", _hoisted_109, [
                           _createVNode(_component_VTextField, {
                             modelValue: catalogFilter.value.year,
                             "onUpdate:modelValue": [
@@ -3852,15 +3925,15 @@ return (_ctx, _cache) => {
                             style: {"min-width":"185px"}
                           }, null, 8, ["modelValue"])
                         ]),
-                        _createElementVNode("div", _hoisted_109, [
-                          _createElementVNode("div", _hoisted_110, [
+                        _createElementVNode("div", _hoisted_110, [
+                          _createElementVNode("div", _hoisted_111, [
                             _createVNode(_component_VBtn, {
                               size: "small",
                               variant: "tonal",
                               disabled: !catalogItems.value.some(i => !i.in_emby),
                               onClick: selectCatalogPageUnowned
                             }, {
-                              default: _withCtx(() => [...(_cache[215] || (_cache[215] = [
+                              default: _withCtx(() => [...(_cache[216] || (_cache[216] = [
                                 _createTextVNode("全选本页未入库", -1)
                               ]))]),
                               _: 1
@@ -3871,7 +3944,7 @@ return (_ctx, _cache) => {
                               disabled: !catalogSelected.value.length,
                               onClick: _cache[116] || (_cache[116] = $event => (catalogSelected.value = []))
                             }, {
-                              default: _withCtx(() => [...(_cache[216] || (_cache[216] = [
+                              default: _withCtx(() => [...(_cache[217] || (_cache[217] = [
                                 _createTextVNode("清空选择", -1)
                               ]))]),
                               _: 1
@@ -3909,19 +3982,19 @@ return (_ctx, _cache) => {
                               loading: loading.value,
                               onClick: syncCatalogEmby
                             }, {
-                              default: _withCtx(() => [...(_cache[217] || (_cache[217] = [
+                              default: _withCtx(() => [...(_cache[218] || (_cache[218] = [
                                 _createTextVNode("刷新媒体库标记", -1)
                               ]))]),
                               _: 1
                             }, 8, ["loading"])
                           ]),
-                          _createElementVNode("div", _hoisted_111, "共匹配 " + _toDisplayString(catalogTotal.value) + " 部 · 第 " + _toDisplayString(catalogPage.value) + " / " + _toDisplayString(Math.max(1, Math.ceil(catalogTotal.value / catalogPageSize.value))) + " 页", 1)
+                          _createElementVNode("div", _hoisted_112, "共匹配 " + _toDisplayString(catalogTotal.value) + " 部 · 第 " + _toDisplayString(catalogPage.value) + " / " + _toDisplayString(Math.max(1, Math.ceil(catalogTotal.value / catalogPageSize.value))) + " 页", 1)
                         ]),
                         (catalogBusy.value && !catalogItems.value.length)
-                          ? (_openBlock(), _createElementBlock("div", _hoisted_112, "正在加载电影片库..."))
+                          ? (_openBlock(), _createElementBlock("div", _hoisted_113, "正在加载电影片库..."))
                           : (!catalogItems.value.length)
-                            ? (_openBlock(), _createElementBlock("div", _hoisted_113, _toDisplayString(catalogStats.value.total ? '当前筛选条件下暂无电影' : '本地电影库尚未拉取数据，请先在「电影片库」页面点击「开始拉取入库」'), 1))
-                            : (_openBlock(), _createElementBlock("div", _hoisted_114, [
+                            ? (_openBlock(), _createElementBlock("div", _hoisted_114, _toDisplayString(catalogStats.value.total ? '当前筛选条件下暂无电影' : '本地电影库尚未拉取数据，请先在「电影片库」页面点击「开始拉取入库」'), 1))
+                            : (_openBlock(), _createElementBlock("div", _hoisted_115, [
                                 (_openBlock(true), _createElementBlock(_Fragment, null, _renderList(catalogItems.value, (item) => {
                                   return (_openBlock(), _createElementBlock("div", {
                                     key: item.tmdb_id,
@@ -3935,18 +4008,18 @@ return (_ctx, _cache) => {
                                           alt: item.title,
                                           loading: "lazy",
                                           class: "mp-poster-img"
-                                        }, null, 8, _hoisted_116))
-                                      : (_openBlock(), _createElementBlock("div", _hoisted_117, [
+                                        }, null, 8, _hoisted_117))
+                                      : (_openBlock(), _createElementBlock("div", _hoisted_118, [
                                           _createVNode(_component_VIcon, {
                                             icon: "mdi-movie-open",
                                             size: "34"
                                           }),
-                                          _createElementVNode("span", _hoisted_118, _toDisplayString(item.title || item.original_title), 1)
+                                          _createElementVNode("span", _hoisted_119, _toDisplayString(item.title || item.original_title), 1)
                                         ])),
-                                    _createElementVNode("span", _hoisted_119, _toDisplayString(item.origin_country ? item.origin_country.split(',')[0] : '电影'), 1),
-                                    _createElementVNode("span", _hoisted_120, _toDisplayString(Number(item.vote_average || 0).toFixed(1)), 1),
+                                    _createElementVNode("span", _hoisted_120, _toDisplayString(item.origin_country ? item.origin_country.split(',')[0] : '电影'), 1),
+                                    _createElementVNode("span", _hoisted_121, _toDisplayString(Number(item.vote_average || 0).toFixed(1)), 1),
                                     (item.in_emby)
-                                      ? (_openBlock(), _createElementBlock("span", _hoisted_121, "✓"))
+                                      ? (_openBlock(), _createElementBlock("span", _hoisted_122, "✓"))
                                       : (_openBlock(), _createElementBlock("button", {
                                           key: 3,
                                           type: "button",
@@ -3955,20 +4028,20 @@ return (_ctx, _cache) => {
                                           onClick: _withModifiers($event => (toggleCatalogSelect(item)), ["stop"])
                                         }, [
                                           (catalogSelected.value.includes(Number(item.tmdb_id)))
-                                            ? (_openBlock(), _createElementBlock("span", _hoisted_123, "✓"))
+                                            ? (_openBlock(), _createElementBlock("span", _hoisted_124, "✓"))
                                             : _createCommentVNode("", true)
-                                        ], 10, _hoisted_122)),
-                                    _createElementVNode("div", _hoisted_124, [
-                                      _createElementVNode("div", _hoisted_125, _toDisplayString(item.year || '未知年份'), 1),
-                                      _createElementVNode("div", _hoisted_126, _toDisplayString(item.title || item.original_title), 1),
-                                      _createElementVNode("div", _hoisted_127, _toDisplayString(item.overview || '暂无简介'), 1),
-                                      _createElementVNode("div", _hoisted_128, [
+                                        ], 10, _hoisted_123)),
+                                    _createElementVNode("div", _hoisted_125, [
+                                      _createElementVNode("div", _hoisted_126, _toDisplayString(item.year || '未知年份'), 1),
+                                      _createElementVNode("div", _hoisted_127, _toDisplayString(item.title || item.original_title), 1),
+                                      _createElementVNode("div", _hoisted_128, _toDisplayString(item.overview || '暂无简介'), 1),
+                                      _createElementVNode("div", _hoisted_129, [
                                         _createElementVNode("button", {
                                           type: "button",
                                           class: "mp-hover-btn",
                                           title: "查看详情",
                                           onClick: _withModifiers($event => (openCatalogDetail(item)), ["stop"])
-                                        }, "🔍", 8, _hoisted_129),
+                                        }, "🔍", 8, _hoisted_130),
                                         (!item.in_emby)
                                           ? (_openBlock(), _createElementBlock("button", {
                                               key: 0,
@@ -3976,7 +4049,7 @@ return (_ctx, _cache) => {
                                               class: "mp-hover-btn",
                                               title: "加入等候下载",
                                               onClick: _withModifiers($event => (queueCatalogMovies([Number(item.tmdb_id)], false)), ["stop"])
-                                            }, "⬇", 8, _hoisted_130))
+                                            }, "⬇", 8, _hoisted_131))
                                           : _createCommentVNode("", true),
                                         (!item.in_emby)
                                           ? (_openBlock(), _createElementBlock("button", {
@@ -3985,40 +4058,40 @@ return (_ctx, _cache) => {
                                               class: "mp-hover-btn",
                                               title: "插队优先下载",
                                               onClick: _withModifiers($event => (queueCatalogMovies([Number(item.tmdb_id)], true)), ["stop"])
-                                            }, "⚡", 8, _hoisted_131))
+                                            }, "⚡", 8, _hoisted_132))
                                           : _createCommentVNode("", true),
                                         _createElementVNode("button", {
                                           type: "button",
                                           class: "mp-hover-btn",
                                           title: "不再推送",
                                           onClick: _withModifiers($event => (suppressCatalogMovie(item)), ["stop"])
-                                        }, "🚫", 8, _hoisted_132)
+                                        }, "🚫", 8, _hoisted_133)
                                       ])
                                     ])
-                                  ], 10, _hoisted_115))
+                                  ], 10, _hoisted_116))
                                 }), 128))
                               ])),
                         (catalogTotal.value > catalogPageSize.value)
-                          ? (_openBlock(), _createElementBlock("div", _hoisted_133, [
+                          ? (_openBlock(), _createElementBlock("div", _hoisted_134, [
                               _createVNode(_component_VBtn, {
                                 size: "small",
                                 variant: "tonal",
                                 disabled: catalogBusy.value || catalogPage.value <= 1,
                                 onClick: _cache[119] || (_cache[119] = $event => {catalogPage.value--; loadCatalog(false);})
                               }, {
-                                default: _withCtx(() => [...(_cache[218] || (_cache[218] = [
+                                default: _withCtx(() => [...(_cache[219] || (_cache[219] = [
                                   _createTextVNode("上一页", -1)
                                 ]))]),
                                 _: 1
                               }, 8, ["disabled"]),
-                              _createElementVNode("span", _hoisted_134, "第 " + _toDisplayString(catalogPage.value) + " / " + _toDisplayString(Math.max(1, Math.ceil(catalogTotal.value / catalogPageSize.value))) + " 页", 1),
+                              _createElementVNode("span", _hoisted_135, "第 " + _toDisplayString(catalogPage.value) + " / " + _toDisplayString(Math.max(1, Math.ceil(catalogTotal.value / catalogPageSize.value))) + " 页", 1),
                               _createVNode(_component_VBtn, {
                                 size: "small",
                                 variant: "tonal",
                                 disabled: catalogBusy.value || catalogPage.value * catalogPageSize.value >= catalogTotal.value,
                                 onClick: _cache[120] || (_cache[120] = $event => {catalogPage.value++; loadCatalog(false);})
                               }, {
-                                default: _withCtx(() => [...(_cache[219] || (_cache[219] = [
+                                default: _withCtx(() => [...(_cache[220] || (_cache[220] = [
                                   _createTextVNode("下一页", -1)
                                 ]))]),
                                 _: 1
@@ -4083,16 +4156,16 @@ return (_ctx, _cache) => {
                                   _: 1
                                 }))
                               : _createCommentVNode("", true),
-                            _createElementVNode("div", _hoisted_135, [
+                            _createElementVNode("div", _hoisted_136, [
                               (catalogDetail.value.poster_path)
                                 ? (_openBlock(), _createElementBlock("img", {
                                     key: 0,
                                     src: catalogPosterUrl(catalogDetail.value.poster_path),
                                     style: {"width":"150px","border-radius":"10px","object-fit":"cover"}
-                                  }, null, 8, _hoisted_136))
+                                  }, null, 8, _hoisted_137))
                                 : _createCommentVNode("", true),
-                              _createElementVNode("div", _hoisted_137, [
-                                _createElementVNode("div", _hoisted_138, [
+                              _createElementVNode("div", _hoisted_138, [
+                                _createElementVNode("div", _hoisted_139, [
                                   _createVNode(_component_VChip, {
                                     size: "small",
                                     color: "primary",
@@ -4110,7 +4183,7 @@ return (_ctx, _cache) => {
                                         color: "success",
                                         variant: "flat"
                                       }, {
-                                        default: _withCtx(() => [...(_cache[220] || (_cache[220] = [
+                                        default: _withCtx(() => [...(_cache[221] || (_cache[221] = [
                                           _createTextVNode("✓ 已在媒体库入库", -1)
                                         ]))]),
                                         _: 1
@@ -4121,7 +4194,7 @@ return (_ctx, _cache) => {
                                         color: "secondary",
                                         variant: "tonal"
                                       }, {
-                                        default: _withCtx(() => [...(_cache[221] || (_cache[221] = [
+                                        default: _withCtx(() => [...(_cache[222] || (_cache[222] = [
                                           _createTextVNode("未入库", -1)
                                         ]))]),
                                         _: 1
@@ -4152,10 +4225,10 @@ return (_ctx, _cache) => {
                                     : _createCommentVNode("", true)
                                 ]),
                                 (catalogDetail.value.original_title && catalogDetail.value.original_title !== catalogDetail.value.title)
-                                  ? (_openBlock(), _createElementBlock("div", _hoisted_139, "原名：" + _toDisplayString(catalogDetail.value.original_title), 1))
+                                  ? (_openBlock(), _createElementBlock("div", _hoisted_140, "原名：" + _toDisplayString(catalogDetail.value.original_title), 1))
                                   : _createCommentVNode("", true),
-                                _createElementVNode("div", _hoisted_140, _toDisplayString(catalogDetail.value.overview || '暂无简介'), 1),
-                                _createElementVNode("div", _hoisted_141, [
+                                _createElementVNode("div", _hoisted_141, _toDisplayString(catalogDetail.value.overview || '暂无简介'), 1),
+                                _createElementVNode("div", _hoisted_142, [
                                   (!catalogDetail.value.in_emby)
                                     ? (_openBlock(), _createBlock(_component_VBtn, {
                                         key: 0,
@@ -4165,7 +4238,7 @@ return (_ctx, _cache) => {
                                         loading: loading.value,
                                         onClick: _cache[125] || (_cache[125] = $event => (queueCatalogMovies([Number(catalogDetail.value.tmdb_id)], false)))
                                       }, {
-                                        default: _withCtx(() => [...(_cache[222] || (_cache[222] = [
+                                        default: _withCtx(() => [...(_cache[223] || (_cache[223] = [
                                           _createTextVNode("加入等候下载", -1)
                                         ]))]),
                                         _: 1
@@ -4180,7 +4253,7 @@ return (_ctx, _cache) => {
                                         loading: loading.value,
                                         onClick: _cache[126] || (_cache[126] = $event => (queueCatalogMovies([Number(catalogDetail.value.tmdb_id)], true)))
                                       }, {
-                                        default: _withCtx(() => [...(_cache[223] || (_cache[223] = [
+                                        default: _withCtx(() => [...(_cache[224] || (_cache[224] = [
                                           _createTextVNode("⚡ 插队优先下载", -1)
                                         ]))]),
                                         _: 1
@@ -4193,7 +4266,7 @@ return (_ctx, _cache) => {
                                     loading: loading.value,
                                     onClick: _cache[127] || (_cache[127] = $event => (suppressCatalogMovie(catalogDetail.value)))
                                   }, {
-                                    default: _withCtx(() => [...(_cache[224] || (_cache[224] = [
+                                    default: _withCtx(() => [...(_cache[225] || (_cache[225] = [
                                       _createTextVNode("不再推送", -1)
                                     ]))]),
                                     _: 1
@@ -4205,7 +4278,7 @@ return (_ctx, _cache) => {
                                     target: "_blank",
                                     rel: "noopener noreferrer"
                                   }, {
-                                    default: _withCtx(() => [...(_cache[225] || (_cache[225] = [
+                                    default: _withCtx(() => [...(_cache[226] || (_cache[226] = [
                                       _createTextVNode("TMDB 页面", -1)
                                     ]))]),
                                     _: 1
@@ -4231,6 +4304,6 @@ return (_ctx, _cache) => {
 }
 
 };
-const Page = /*#__PURE__*/_export_sfc(_sfc_main, [['__scopeId',"data-v-0513f699"]]);
+const Page = /*#__PURE__*/_export_sfc(_sfc_main, [['__scopeId',"data-v-1b58a94c"]]);
 
 export { Page as default };

@@ -93,7 +93,7 @@ class SmartMoviePush(_PluginBase):
     plugin_name = "智能下载电影资源_惹咪之北"
     plugin_desc = "从新片、近期口碑、经典热门和随机发现中筛选影视资源并推送或自动下载。"
     plugin_icon = "Telegram_A.png"
-    plugin_version = "1.0.3"
+    plugin_version = "1.0.4"
     plugin_author = "kingsnakerrr"
     author_url = "https://github.com/kingsnakerrr"
     plugin_config_prefix = "smartmoviepush_"
@@ -105,6 +105,7 @@ class SmartMoviePush(_PluginBase):
     _plugin_repo_url = "https://github.com/kingsnakerrr/MoviePilot-Plugins-ReMiZhiBei/"
     _plugin_package_url = "https://raw.githubusercontent.com/kingsnakerrr/MoviePilot-Plugins-ReMiZhiBei/main/package.v2.json"
     _catalog_db_instance: Optional[MovieCatalogDB] = None
+    _active_search_probe: Optional[Dict[str, Any]] = None
     _catalog_sync_lock = threading.Lock()
     _catalog_cancel_event = threading.Event()
     _catalog_sync_state: Dict[str, Any] = {
@@ -2130,6 +2131,7 @@ class SmartMoviePush(_PluginBase):
                 "min_seeders": self._min_seeders,
             },
             "queue": list(queue),
+            "active_search": dict(self._active_search_probe) if self._active_search_probe else None,
             "no_resource": list(reversed(no_resource)),
             "resource_recheck": self.get_data(self._resource_recheck_key) or {},
             "history": list(reversed(history)),
@@ -3419,6 +3421,21 @@ class SmartMoviePush(_PluginBase):
         indexers, selected_site_ids = self._site_indexers_for_search()
         if not selected_site_ids:
             raise PTSearchUnavailable(f"所选站点 {self._site_ids} 未启用或不可用，未标记为无资源")
+        site_names = " / ".join(str(indexers[sid].get("name") or sid) for sid in selected_site_ids if sid in indexers) or str(selected_site_ids)
+        self._active_search_probe = {
+            "tmdb_id": str(tmdb_id),
+            "sites": site_names,
+            "purpose": purpose,
+            "started_at": datetime.now().isoformat(timespec="seconds"),
+        }
+        try:
+            return self._search_outcome_inner(tmdb_id, indexers, selected_site_ids, keyword_index=keyword_index, purpose=purpose)
+        finally:
+            if (self._active_search_probe or {}).get("tmdb_id") == str(tmdb_id):
+                self._active_search_probe = None
+
+    def _search_outcome_inner(self, tmdb_id: int, indexers: dict, selected_site_ids: list,
+                              keyword_index: Optional[int] = None, purpose: str = "random") -> "SearchOutcome":
         mteam = [indexers[sid] for sid in selected_site_ids
                  if sid in indexers and indexers[sid].get("parser") == "mTorrent"]
         other_sites = [sid for sid in selected_site_ids if sid not in {site["id"] for site in mteam}]
