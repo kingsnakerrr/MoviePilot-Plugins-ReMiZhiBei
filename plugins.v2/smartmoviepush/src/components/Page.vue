@@ -850,13 +850,13 @@ onUnmounted(() => {
       <div class="text-h6 mb-1">推送与下载数量</div>
       <div class="text-caption text-medium-emphasis mb-3">定时任务按上方所选间隔使用“每轮数量”；“立即运行”使用“立即运行数量”，不受定时推送开关影响。硬盘保护启动后两者均暂停扫描、推荐推送和新增下载，旧下载继续；手动恢复保护后才重新运行。</div>
       <VRow dense class="settings-row push-settings-row">
-        <VCol cols="6" md="3"><VTextField v-model.number="pushForm.limit" label="每轮下载/推送（部）" type="number" :min="1" :max="50" density="compact" hide-details="auto" /></VCol>
-        <VCol cols="6" md="3"><VTextField v-model.number="pushForm.test_limit" label="立即运行数量（部）" type="number" :min="1" :max="50" density="compact" hide-details="auto" /></VCol>
-        <VCol cols="6" md="3"><VTextField v-model.number="pushForm.max_active_downloads" label="随机/其他同时下载上限（部）" type="number" :min="1" :max="100" density="compact" hide-details="auto" /></VCol>
+        <VCol cols="6" md="3"><VTextField v-model.number="pushForm.limit" label="每轮下载/推送（部）" type="number" :min="1" :max="50" density="compact" /></VCol>
+        <VCol cols="6" md="3"><VTextField v-model.number="pushForm.test_limit" label="立即运行数量（部）" type="number" :min="1" :max="50" density="compact" /></VCol>
+        <VCol cols="6" md="3"><VTextField v-model.number="pushForm.max_active_downloads" label="随机/其他同时下载上限（部）" type="number" :min="1" :max="100" density="compact" /></VCol>
         <VCol cols="6" md="3"><VTextField v-model.number="pushForm.min_seeders" label="最低做种人数（默认 10）" type="number" :min="0" :max="10000" density="compact" hint="先匹配 MoviePilot 规则，再筛选做种人数；0 为关闭。" persistent-hint /></VCol>
         <VCol cols="6" md="3"><VTextField v-model.number="pushForm.max_searches" label="每轮最多搜索候选电影" type="number" :min="20" :max="200" density="compact" hint="每部候选会同时搜索下面选中的全部站点" persistent-hint /></VCol>
         <VCol cols="12" md="3"><VTextField v-model.number="pushForm.min_score" label="TMDB 最低评分" type="number" :min="0" :max="10" :step="0.1" density="compact" hint="默认 6 分；提高后候选更少但平均质量更高" persistent-hint /></VCol>
-        <VCol cols="12" md="6"><VSelect v-model="pushForm.site_ids" :items="summary.site_options || []" item-title="title" item-value="value" label="资源搜索站点（可多选）" multiple chips closable-chips density="compact" hint="读取 MoviePilot 已配置站点" persistent-hint /></VCol>
+        <VCol cols="12" md="3"><VSelect v-model="pushForm.site_ids" :items="summary.site_options || []" item-title="title" item-value="value" label="资源搜索站点（可多选）" multiple chips closable-chips density="compact" hint="读取 MoviePilot 已配置站点" persistent-hint /></VCol>
       </VRow>
       <div class="d-flex flex-wrap ga-2">
         <VBtn color="primary" variant="tonal" :loading="loading" @click="savePushSettings">保存推送与下载设置</VBtn>
@@ -1135,12 +1135,12 @@ onUnmounted(() => {
 }
 .disk-rule-text { margin-left: auto; opacity: .85; }
 .settings-row {
-  row-gap: 6px;
-  margin-bottom: 8px !important;
+  row-gap: 10px;
+  margin-bottom: 10px !important;
 }
 .settings-row :deep(.v-input__details) {
-  min-height: 18px;
-  padding-top: 4px;
+  min-height: 28px;
+  padding-top: 7px;
 }
 .telegram-settings-row { margin-bottom: 4px !important; }
 .access-lock-card { max-width: 520px; }

@@ -1415,8 +1415,7 @@ return (_ctx, _cache) => {
                                 type: "number",
                                 min: 1,
                                 max: 50,
-                                density: "compact",
-                                "hide-details": "auto"
+                                density: "compact"
                               }, null, 8, ["modelValue"])
                             ]),
                             _: 1
@@ -1434,8 +1433,7 @@ return (_ctx, _cache) => {
                                 type: "number",
                                 min: 1,
                                 max: 50,
-                                density: "compact",
-                                "hide-details": "auto"
+                                density: "compact"
                               }, null, 8, ["modelValue"])
                             ]),
                             _: 1
@@ -1453,8 +1451,7 @@ return (_ctx, _cache) => {
                                 type: "number",
                                 min: 1,
                                 max: 100,
-                                density: "compact",
-                                "hide-details": "auto"
+                                density: "compact"
                               }, null, 8, ["modelValue"])
                             ]),
                             _: 1
@@ -1522,7 +1519,7 @@ return (_ctx, _cache) => {
                           }),
                           _createVNode(_component_VCol, {
                             cols: "12",
-                            md: "6"
+                            md: "3"
                           }, {
                             default: _withCtx(() => [
                               _createVNode(_component_VSelect, {
@@ -2957,6 +2954,6 @@ return (_ctx, _cache) => {
 }
 
 };
-const Page = /*#__PURE__*/_export_sfc(_sfc_main, [['__scopeId',"data-v-9db539c2"]]);
+const Page = /*#__PURE__*/_export_sfc(_sfc_main, [['__scopeId',"data-v-ad7213d3"]]);
 
 export { Page as default };
