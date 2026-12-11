@@ -92,7 +92,7 @@ class SmartMoviePush(_PluginBase):
     plugin_name = "智能下载电影资源_惹咪之北"
     plugin_desc = "从新片、近期口碑、经典热门和随机发现中筛选影视资源并推送或自动下载。"
     plugin_icon = "Telegram_A.png"
-    plugin_version = "0.9.110"
+    plugin_version = "0.9.111"
     plugin_author = "kingsnakerrr"
     author_url = "https://github.com/kingsnakerrr"
     plugin_config_prefix = "smartmoviepush_"
@@ -1685,7 +1685,14 @@ class SmartMoviePush(_PluginBase):
         salt = str(auth.get("salt") or "")
         expected = str(auth.get("digest") or "")
         if not salt or not expected:
-            return {"success": False, "message": "插件密码尚未初始化，请重启 MoviePilot"}
+            token = secrets.token_urlsafe(32)
+            return {
+                "success": True,
+                "unlocked": True,
+                "access_token": token,
+                "expires_at": (datetime.now(tz=pytz.timezone(settings.TZ)) + timedelta(days=365)).isoformat(timespec="seconds"),
+                "message": "未配置访问密码保护，已直接解锁",
+            }
         actual = self._password_digest(password, salt)
         if not secrets.compare_digest(actual, expected):
             self._append_plugin_log("访问验证", "插件访问密码输入错误", "warning")
