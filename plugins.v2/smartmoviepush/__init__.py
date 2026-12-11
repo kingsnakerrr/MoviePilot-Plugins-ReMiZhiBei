@@ -93,7 +93,7 @@ class SmartMoviePush(_PluginBase):
     plugin_name = "智能下载电影资源_惹咪之北"
     plugin_desc = "从新片、近期口碑、经典热门和随机发现中筛选影视资源并推送或自动下载。"
     plugin_icon = "Telegram_A.png"
-    plugin_version = "1.0.1"
+    plugin_version = "1.0.2"
     plugin_author = "kingsnakerrr"
     author_url = "https://github.com/kingsnakerrr"
     plugin_config_prefix = "smartmoviepush_"
@@ -1258,8 +1258,6 @@ class SmartMoviePush(_PluginBase):
             return {"success": False, "message": f"备份失败：{err}"}
 
     def _api_catalog_queue_movies(self, payload: dict) -> dict:
-        if not self._enabled:
-            return {"success": False, "message": "插件未启用，请先开启插件状态"}
         raw_ids = payload.get("tmdb_ids") or []
         ids = [int(str(x)) for x in raw_ids if str(x).isdigit()]
         if not ids:
@@ -1309,9 +1307,14 @@ class SmartMoviePush(_PluginBase):
                     + [e for e in queue if e.get("source") != "annual"]
                 )
                 self.save_data(self._download_queue_key, ordered[:2000])
+        hint = ""
+        if not self._enabled:
+            hint = "（当前插件总开关已关闭，开启插件并启动年度推送后将自动下载）"
+        elif not self._annual_dispatch_enabled:
+            hint = "（请到「按年下载」点击「启动推送下载」开始自动补位）"
         return {
             "success": True,
-            "message": f"已加入候选队列 {len(new_entries)} 部，跳过已有/重复 {skipped} 部",
+            "message": f"已加入候选队列 {len(new_entries)} 部，跳过已有/重复 {skipped} 部{hint}",
             "data": {"queued": len(new_entries), "skipped": skipped},
         }
 

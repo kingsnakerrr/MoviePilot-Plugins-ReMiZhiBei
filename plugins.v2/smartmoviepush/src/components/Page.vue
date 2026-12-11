@@ -492,7 +492,7 @@ const catalogBusy = ref(false)
 const catalogItems = ref([])
 const catalogTotal = ref(0)
 const catalogPage = ref(1)
-const catalogPageSize = ref(60)
+const catalogPageSize = ref(48)
 const catalogStats = ref({ total: 0, in_emby: 0, not_in_emby: 0, no_resource: 0, db_size_mb: 0 })
 const catalogSync = ref({ running: false, phase: '', percent: 0, message: '', upserted: 0, done_years: 0, total_years: 0 })
 const catalogCountries = ref([{ title: '全部国家/地区', value: 'ALL' }])
@@ -1090,7 +1090,7 @@ onUnmounted(() => {
         <VBtn :variant="activePage === 'catalog' ? 'flat' : 'text'" :color="activePage === 'catalog' ? 'primary' : undefined" role="tab" :aria-selected="activePage === 'catalog'" @click="switchPage('catalog')">电影片库</VBtn>
         <VBtn :variant="activePage === 'telegram' ? 'flat' : 'text'" :color="activePage === 'telegram' ? 'primary' : undefined" role="tab" :aria-selected="activePage === 'telegram'" @click="switchPage('telegram')">Telegram 设置</VBtn>
       </div>
-      <VChip size="small" variant="tonal" color="primary" class="page-version page-version-clickable" title="点击检查并升级到 GitHub 最新版" @click="openUpgradeDialog">v{{ summary.plugin_version || '1.0.1' }}</VChip>
+      <VChip size="small" variant="tonal" color="primary" class="page-version page-version-clickable" title="点击检查并升级到 GitHub 最新版" @click="openUpgradeDialog">v{{ summary.plugin_version || '1.0.2' }}</VChip>
     </div>
     <div v-if="activePage === 'random'" class="page-panel" role="tabpanel">
     <div class="status-grid mb-3">
@@ -1503,6 +1503,8 @@ onUnmounted(() => {
           <VBtn icon="mdi-close" variant="text" size="small" @click="catalogWallOpen = false" />
         </div>
         <VCardText class="pa-4">
+          <VAlert v-if="error" type="error" variant="tonal" density="compact" class="mb-3" closable @click:close="error = ''">{{ error }}</VAlert>
+          <VAlert v-if="message" type="success" variant="tonal" density="compact" class="mb-3" closable @click:close="message = ''">{{ message }}</VAlert>
           <div class="d-flex flex-wrap align-center ga-2 mb-3">
             <VTextField v-model="catalogFilter.year" label="年份(留空全部)" type="number" density="compact" hide-details style="max-width: 130px" @update:model-value="loadCatalog(true)" />
             <VSelect v-model="catalogFilter.country" :items="catalogCountries" item-title="title" item-value="value" label="国家/地区" density="compact" hide-details style="min-width: 145px; max-width: 170px" @update:model-value="loadCatalog(true)" />
@@ -1516,7 +1518,7 @@ onUnmounted(() => {
             <div class="d-flex flex-wrap align-center ga-2">
               <VBtn size="small" variant="tonal" :disabled="!catalogItems.some(i => !i.in_emby)" @click="selectCatalogPageUnowned">全选本页未入库</VBtn>
               <VBtn size="small" variant="text" :disabled="!catalogSelected.length" @click="catalogSelected = []">清空选择</VBtn>
-              <VBtn size="small" color="success" variant="flat" :disabled="!catalogSelected.length || !controlForm.enabled" :loading="loading" @click="queueCatalogMovies(catalogSelected)">加入下载队列（{{ catalogSelected.length }} 部）</VBtn>
+              <VBtn size="small" color="success" variant="flat" :disabled="!catalogSelected.length" :loading="loading" @click="queueCatalogMovies(catalogSelected)">加入下载队列（{{ catalogSelected.length }} 部）</VBtn>
               <VBtn size="small" variant="tonal" color="success" :loading="loading" @click="syncCatalogEmby">刷新媒体库标记</VBtn>
             </div>
             <div class="text-caption text-medium-emphasis">共匹配 {{ catalogTotal }} 部 · 第 {{ catalogPage }} / {{ Math.max(1, Math.ceil(catalogTotal / catalogPageSize)) }} 页</div>
@@ -1563,6 +1565,8 @@ onUnmounted(() => {
       <VCard v-if="catalogDetail" :title="`${catalogDetail.title || catalogDetail.original_title} (${catalogDetail.year || ''})`">
         <VDialogCloseBtn @click="catalogDetailOpen = false" />
         <VCardText>
+          <VAlert v-if="error" type="error" variant="tonal" density="compact" class="mb-3" closable @click:close="error = ''">{{ error }}</VAlert>
+          <VAlert v-if="message" type="success" variant="tonal" density="compact" class="mb-3" closable @click:close="message = ''">{{ message }}</VAlert>
           <div class="d-flex flex-wrap ga-4">
             <img v-if="catalogDetail.poster_path" :src="catalogPosterUrl(catalogDetail.poster_path)" style="width: 150px; border-radius: 10px; object-fit: cover;" />
             <div class="flex-1 min-w-0">
@@ -1576,7 +1580,7 @@ onUnmounted(() => {
               <div v-if="catalogDetail.original_title && catalogDetail.original_title !== catalogDetail.title" class="text-caption text-medium-emphasis mb-2">原名：{{ catalogDetail.original_title }}</div>
               <div class="text-body-2 mb-3" style="line-height: 1.6;">{{ catalogDetail.overview || '暂无简介' }}</div>
               <div class="d-flex flex-wrap ga-2">
-                <VBtn v-if="!catalogDetail.in_emby" color="success" variant="flat" size="small" :disabled="!controlForm.enabled" :loading="loading" @click="queueCatalogMovies([Number(catalogDetail.tmdb_id)])">加入下载队列</VBtn>
+                <VBtn v-if="!catalogDetail.in_emby" color="success" variant="flat" size="small" :loading="loading" @click="queueCatalogMovies([Number(catalogDetail.tmdb_id)])">加入下载队列</VBtn>
                 <VBtn color="error" variant="tonal" size="small" :loading="loading" @click="suppressCatalogMovie(catalogDetail)">不再推送</VBtn>
                 <VBtn variant="tonal" size="small" :href="`https://www.themoviedb.org/movie/${catalogDetail.tmdb_id}?language=zh-CN`" target="_blank" rel="noopener noreferrer">TMDB 页面</VBtn>
               </div>
@@ -1669,10 +1673,13 @@ onUnmounted(() => {
 .monthly-row-status { width: max-content; max-width: 200px; justify-self: start; white-space: nowrap; }
 @media (max-width: 600px) { .page-switcher { align-items: flex-start; } .page-switcher-tabs { gap: 4px; } .page-switcher-tabs :deep(.v-btn) { min-width: 0; padding: 0 8px; font-size: 12px; } .monthly-movie-row { grid-template-columns: 28px 44px minmax(0, 1fr); gap: 8px; padding: 8px; } .monthly-row-poster { width: 44px; height: 62px; } .monthly-row-score { grid-column: 3; width: auto; } .monthly-row-status { grid-column: 3; } .monthly-row-votes { display: none; } }
 .catalog-wall-dialog { max-height: 90dvh; }
-.mp-poster-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(145px, 1fr)); gap: 14px; }
+.mp-poster-grid { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 12px; }
+@media (max-width: 1200px) { .mp-poster-grid { grid-template-columns: repeat(6, minmax(0, 1fr)); } }
+@media (max-width: 860px) { .mp-poster-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+@media (max-width: 540px) { .mp-poster-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .mp-poster-card { position: relative; aspect-ratio: 2 / 3; border-radius: 10px; overflow: hidden; cursor: pointer; background: rgba(var(--v-theme-on-surface), .08); box-shadow: 0 4px 12px rgba(0, 0, 0, .28); transition: transform .2s ease, box-shadow .2s ease; }
 .mp-poster-card:hover { transform: translateY(-4px) scale(1.02); box-shadow: 0 10px 24px rgba(0, 0, 0, .45); z-index: 2; }
-.mp-poster-selected { outline: 2.5px solid #22c55e; outline-offset: 2px; }
+.mp-poster-selected { outline: 2.5px solid #3b82f6; outline-offset: 2px; }
 .mp-poster-img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .mp-poster-empty { width: 100%; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; opacity: .6; }
 .mp-badge-left { position: absolute; left: 7px; top: 7px; padding: 1px 7px; border-radius: 999px; font-size: 11px; font-weight: 700; color: #fff; background: rgba(59, 130, 246, .88); backdrop-filter: blur(4px); z-index: 2; line-height: 1.5; }
@@ -1680,7 +1687,7 @@ onUnmounted(() => {
 .mp-emby-circle { position: absolute; right: 6px; top: 6px; width: 21px; height: 21px; border-radius: 50%; background: #22c55e; color: #fff; font-size: 12px; font-weight: 800; display: flex; align-items: center; justify-content: center; box-shadow: 0 1px 5px rgba(0, 0, 0, .5); border: 2px solid rgba(255, 255, 255, .95); z-index: 3; }
 .mp-select-circle { position: absolute; right: 6px; top: 6px; width: 21px; height: 21px; border-radius: 50%; background: rgba(0, 0, 0, .45); color: #fff; font-size: 11px; font-weight: 700; display: flex; align-items: center; justify-content: center; border: 1.5px solid rgba(255, 255, 255, .75); cursor: pointer; padding: 0; z-index: 3; opacity: .75; transition: opacity .15s ease, background .15s ease; }
 .mp-poster-card:hover .mp-select-circle, .mp-select-circle.active { opacity: 1; }
-.mp-select-circle.active { background: #22c55e; border-color: #fff; }
+.mp-select-circle.active { background: #3b82f6; border-color: #fff; }
 .mp-poster-hover { position: absolute; inset: 0; background: linear-gradient(180deg, rgba(15, 18, 28, .62) 0%, rgba(15, 18, 28, .88) 65%, rgba(15, 18, 28, .96) 100%); color: #fff; padding: 36px 10px 10px; display: flex; flex-direction: column; justify-content: flex-end; opacity: 0; transition: opacity .2s ease; z-index: 2; }
 .mp-poster-card:hover .mp-poster-hover { opacity: 1; }
 .mp-hover-year { font-size: 11px; opacity: .8; margin-bottom: 2px; }
