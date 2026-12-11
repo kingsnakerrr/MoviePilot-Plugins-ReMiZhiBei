@@ -93,7 +93,7 @@ class SmartMoviePush(_PluginBase):
     plugin_name = "智能下载电影资源_惹咪之北"
     plugin_desc = "从新片、近期口碑、经典热门和随机发现中筛选影视资源并推送或自动下载。"
     plugin_icon = "Telegram_A.png"
-    plugin_version = "1.0.0"
+    plugin_version = "1.0.1"
     plugin_author = "kingsnakerrr"
     author_url = "https://github.com/kingsnakerrr"
     plugin_config_prefix = "smartmoviepush_"
@@ -4682,7 +4682,17 @@ class SmartMoviePush(_PluginBase):
         if value in (None, ""):
             return "-"
         if isinstance(value, str):
-            return value
+            raw = value.strip()
+            if not raw:
+                return "-"
+            if "/s" in raw.lower():
+                return raw
+            m = re.match(r"^([0-9]+(?:\.[0-9]+)?)\s*([KMGTP]?)(?:i?B)?$", raw, re.IGNORECASE)
+            if m:
+                num, prefix = m.group(1), m.group(2).upper()
+                unit = f"{prefix}B/s" if prefix else "B/s"
+                return f"{num} {unit}"
+            return raw
         try:
             speed = float(value)
             units = ["B/s", "KB/s", "MB/s", "GB/s"]
