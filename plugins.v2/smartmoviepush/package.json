@@ -1,7 +1,7 @@
 {
   "name": "moviepilot-smartmoviepush-plugin",
   "private": true,
-  "version": "0.9.114",
+  "version": "0.9.118",
   "type": "module",
   "scripts": {
     "build": "vite build"

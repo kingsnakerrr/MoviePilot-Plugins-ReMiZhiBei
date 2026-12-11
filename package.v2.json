@@ -2,12 +2,13 @@
   "SmartMoviePush": {
     "name": "智能下载电影资源_惹咪之北",
     "description": "从新片、近期口碑、经典热门和全库随机中发现并自动下载电影；随机池按年份分区轮转，失败按类型冷却而不是永久封存。",
-    "version": "0.9.117",
+    "version": "0.9.118",
     "icon": "https://raw.githubusercontent.com/jxxghp/MoviePilot-Plugins/main/icons/Telegram_A.png",
     "author": "kingsnakerrr",
     "level": 1,
     "system_version": ">=2.5.7",
     "history": {
+      "v0.9.118": "新增「启用 Telegram 通知与机器人」总开关（默认关闭）；关闭后彻底停止本插件的 TG 推送和轮询，不再跟随 MP 通知设置发消息。",
       "v0.9.117": "提交下载自动设置 qBittorrent 分类 moviedownload_rmzb（不改保存路径，硬盘保护双认分类与标签）；新增 MoviePilot 本地媒体库兜底索引；TMDB 选片改为先排除已入库/已推送并动态翻页补足新片。",
       "v0.9.116": "修复 MoviePilot v3 馒头搜片构造 TorrentInfo 时因 imdbid 字段报错的问题，兼容 v2 与 v3。",
       "v0.9.115": "修复 MoviePilot v3 站点搜片兼容性（适配 recognize_media / search_by_id 的 media_source+media_id 参数与 SearchChain._parse_result），同时保持 v2 兼容。",

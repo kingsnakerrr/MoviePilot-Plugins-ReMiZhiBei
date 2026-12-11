@@ -394,10 +394,10 @@ async function changeHistoryPage(delta) {
 const state = ref({
   summary: {}, queue: [], no_resource: [], resource_recheck: {}, history: [], suppressed: [], logs: [],
   monthly_tasks: [], monthly_archives: [],
-  telegram: { source: '', admins_override: '', chat_id_override: '', sources: [] },
+  telegram: { enabled: false, source: '', admins_override: '', chat_id_override: '', sources: [] },
   disk_guard: { enabled: false, active: false, free_gb: 0, threshold_gb: 300, recover_gb: 350, waiting: [] },
 })
-const telegramForm = ref({ source: '', admins_override: '', chat_id_override: '' })
+const telegramForm = ref({ telegram_enabled: false, source: '', admins_override: '', chat_id_override: '' })
 const diskForm = ref({ disk_guard_enabled: false, disk_guard_path: '/home', disk_guard_threshold_gb: 300, disk_guard_recover_gb: 350 })
 const pushForm = ref({ limit: 20, test_limit: 2, max_active_downloads: 20, max_searches: 80, min_seeders: 10, site_ids: [], min_score: 6 })
 const controlForm = ref({ enabled: false, auto_push: false, auto_download: false, random_download_enabled: false, push_interval_minutes: 60 })
@@ -416,6 +416,7 @@ function applyState(data, syncForms = true) {
   state.value = data
   if (!syncForms) return
   telegramForm.value = {
+    telegram_enabled: Boolean(data.telegram?.enabled),
     source: data.telegram?.source || '',
     admins_override: data.telegram?.admins_override || '',
     chat_id_override: data.telegram?.chat_id_override || '',
@@ -915,21 +916,24 @@ onUnmounted(() => {
 
     <div v-else class="page-panel" role="tabpanel">
     <VCard variant="outlined" class="pa-4 mb-0">
-      <div class="text-h6 mb-1">Telegram 设置</div>
-      <div class="text-caption text-medium-emphasis mb-3">三个输入框留空即跟随 MoviePilot 的 Telegram 通知设置；需要覆盖哪一项就直接输入哪一项。</div>
+      <div class="d-flex align-center justify-space-between flex-wrap ga-2 mb-1">
+        <div class="text-h6">Telegram 设置</div>
+        <VSwitch v-model="telegramForm.telegram_enabled" label="启用 Telegram 通知与机器人" color="success" density="compact" hide-details :loading="loading" @update:model-value="saveTelegram" />
+      </div>
+      <div class="text-caption text-medium-emphasis mb-3">关闭开关将彻底停止本插件的 Telegram 推送与机器人轮询；开启后，三个输入框留空即跟随 MoviePilot 的 Telegram 通知设置，需要覆盖哪一项就直接输入哪一项。</div>
       <VRow dense class="settings-row telegram-settings-row">
         <VCol cols="12" md="4">
-          <VTextField v-model="telegramForm.source" label="TG 机器人 Token 或 MP 实例名（可选）" type="password" autocomplete="off" density="compact" clearable :hint="telegramForm.source ? '' : '默认使用 MoviePilot TG 通知设置'" :persistent-hint="!telegramForm.source" />
+          <VTextField v-model="telegramForm.source" :disabled="!telegramForm.telegram_enabled" label="TG 机器人 Token 或 MP 实例名（可选）" type="password" autocomplete="off" density="compact" clearable :hint="telegramForm.source ? '' : '默认使用 MoviePilot TG 通知设置'" :persistent-hint="!telegramForm.source" />
         </VCol>
         <VCol cols="12" md="4">
-          <VTextField v-model="telegramForm.admins_override" label="管理员 ID/用户名（可选）" density="compact" clearable placeholder="多个用逗号分隔" :hint="telegramForm.admins_override ? '' : '默认使用 MoviePilot TG 通知设置'" :persistent-hint="!telegramForm.admins_override" />
+          <VTextField v-model="telegramForm.admins_override" :disabled="!telegramForm.telegram_enabled" label="管理员 ID/用户名（可选）" density="compact" clearable placeholder="多个用逗号分隔" :hint="telegramForm.admins_override ? '' : '默认使用 MoviePilot TG 通知设置'" :persistent-hint="!telegramForm.admins_override" />
         </VCol>
         <VCol cols="12" md="4">
-          <VTextField v-model="telegramForm.chat_id_override" label="通知群组/频道 Chat ID（可选）" density="compact" clearable :hint="telegramForm.chat_id_override ? '' : '默认使用 MoviePilot TG 通知设置'" :persistent-hint="!telegramForm.chat_id_override" />
+          <VTextField v-model="telegramForm.chat_id_override" :disabled="!telegramForm.telegram_enabled" label="通知群组/频道 Chat ID（可选）" density="compact" clearable :hint="telegramForm.chat_id_override ? '' : '默认使用 MoviePilot TG 通知设置'" :persistent-hint="!telegramForm.chat_id_override" />
         </VCol>
       </VRow>
       <VBtn color="primary" variant="tonal" :loading="loading" @click="saveTelegram">保存 Telegram 设置</VBtn>
-      <VBtn color="info" variant="tonal" class="ml-2" :loading="loading" @click="runAction('telegram_test')">发送测试消息</VBtn>
+      <VBtn color="info" variant="tonal" class="ml-2" :disabled="!telegramForm.telegram_enabled" :loading="loading" @click="runAction('telegram_test')">发送测试消息</VBtn>
     </VCard>
     </div>
 

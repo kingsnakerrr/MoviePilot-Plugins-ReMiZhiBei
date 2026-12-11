@@ -92,7 +92,7 @@ class SmartMoviePush(_PluginBase):
     plugin_name = "智能下载电影资源_惹咪之北"
     plugin_desc = "从新片、近期口碑、经典热门和随机发现中筛选影视资源并推送或自动下载。"
     plugin_icon = "Telegram_A.png"
-    plugin_version = "0.9.117"
+    plugin_version = "0.9.118"
     plugin_author = "kingsnakerrr"
     author_url = "https://github.com/kingsnakerrr"
     plugin_config_prefix = "smartmoviepush_"
@@ -129,6 +129,7 @@ class SmartMoviePush(_PluginBase):
     # 随机池状态与「规则指纹」的持久化键
     _lottery_key = "random_pool_state"
     _search_misses_key = "search_misses"
+    _telegram_enabled = False
     _telegram_source = ""
     _telegram_admins_override = ""
     _telegram_chat_id_override = ""
@@ -253,6 +254,7 @@ class SmartMoviePush(_PluginBase):
             self._random_probe_limit = max(5, min(int(config.get("random_probe_limit") or 60), 300))
         except (TypeError, ValueError):
             self._random_probe_limit = 60
+        self._telegram_enabled = bool(config.get("telegram_enabled", False))
         self._telegram_source = str(config.get("telegram_source") or "").strip()
         self._telegram_admins_override = str(config.get("telegram_admins_override") or "").strip()
         self._telegram_chat_id_override = str(config.get("telegram_chat_id_override") or "").strip()
@@ -316,6 +318,7 @@ class SmartMoviePush(_PluginBase):
             "all_library_enabled": self._all_library_enabled,
             "all_library_start_year": self._all_library_start_year,
             "random_probe_limit": self._random_probe_limit,
+            "telegram_enabled": self._telegram_enabled,
             "telegram_source": self._telegram_source,
             "telegram_admins_override": self._telegram_admins_override,
             "telegram_chat_id_override": self._telegram_chat_id_override,
@@ -637,6 +640,7 @@ class SmartMoviePush(_PluginBase):
             "all_library_enabled": True,
             "all_library_start_year": 1950,
             "random_probe_limit": 60,
+            "telegram_enabled": False,
             "telegram_source": "",
             "telegram_admins_override": "",
             "telegram_chat_id_override": "",
@@ -1593,6 +1597,7 @@ class SmartMoviePush(_PluginBase):
                 )
             ],
             "telegram": {
+                "enabled": self._telegram_enabled,
                 "source": self._telegram_source,
                 "admins_override": self._telegram_admins_override,
                 "chat_id_override": self._telegram_chat_id_override,
@@ -2063,13 +2068,15 @@ class SmartMoviePush(_PluginBase):
                 payload.get("push_interval_minutes")
             )
             self._cron = self._cron_for_interval(self._push_interval_minutes)
+        if "telegram_enabled" in payload:
+            self._telegram_enabled = bool(payload.get("telegram_enabled"))
         if "source" in payload:
             self._telegram_source = str(payload.get("source") or "").strip()
         if "admins_override" in payload:
             self._telegram_admins_override = str(payload.get("admins_override") or "").strip()
         if "chat_id_override" in payload:
             self._telegram_chat_id_override = str(payload.get("chat_id_override") or "").strip()
-        if any(key in payload for key in ("source", "admins_override", "chat_id_override")):
+        if any(key in payload for key in ("telegram_enabled", "source", "admins_override", "chat_id_override")):
             self._configure_custom_telegram_bot()
         if "disk_guard_enabled" in payload:
             self._disk_guard_enabled = bool(payload.get("disk_guard_enabled"))
@@ -2186,6 +2193,8 @@ class SmartMoviePush(_PluginBase):
                                  if annual_active >= self._annual_max_active_downloads
                                  else "后台逐部搜索 PT 资源并提交")}
         elif action == "telegram_test":
+            if not self._telegram_enabled:
+                return {"success": False, "message": "Telegram 通知开关已关闭，请先开启后再发送测试消息"}
             warning = self._telegram_delivery_warning()
             if warning:
                 result = {"success": False, "message": warning}
@@ -4984,6 +4993,9 @@ class SmartMoviePush(_PluginBase):
 
     def _configure_custom_telegram_bot(self) -> None:
         """独立 Token 自行接收按钮；MoviePilot 已配置的 Token 复用原实例。"""
+        if not self._telegram_enabled:
+            self._stop_custom_telegram_bot()
+            return
         token = self._telegram_source if self._is_telegram_token(self._telegram_source) else ""
         module = self._telegram_module()
         if token and module:
@@ -5135,6 +5147,8 @@ class SmartMoviePush(_PluginBase):
 
     def _send_telegram_direct(self, **kwargs) -> Tuple[Optional[str], Optional[dict]]:
         """直接调用现有 Telegram 实例，以便保存消息 ID 供午夜精确撤回。"""
+        if not self._telegram_enabled:
+            return None, None
         module = self._telegram_module()
         if self._is_telegram_token(self._telegram_source):
             if self._custom_telegram_bot:
