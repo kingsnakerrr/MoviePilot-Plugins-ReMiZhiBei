@@ -92,7 +92,7 @@ class SmartMoviePush(_PluginBase):
     plugin_name = "智能下载电影资源_惹咪之北"
     plugin_desc = "从新片、近期口碑、经典热门和随机发现中筛选影视资源并推送或自动下载。"
     plugin_icon = "Telegram_A.png"
-    plugin_version = "0.9.116"
+    plugin_version = "0.9.117"
     plugin_author = "kingsnakerrr"
     author_url = "https://github.com/kingsnakerrr"
     plugin_config_prefix = "smartmoviepush_"
@@ -100,6 +100,7 @@ class SmartMoviePush(_PluginBase):
     auth_level = 1
 
     _enabled = False
+    _torrent_category = "moviedownload_rmzb"
     _auto_push = False
     _auto_download = False
     _random_download_enabled = False
@@ -1207,7 +1208,8 @@ class SmartMoviePush(_PluginBase):
                 for item in torrents
                 if getattr(item, "hash", None) and (
                     str(item.hash).lower() in owned or
-                    "智能下载电影" in str(getattr(item, "tags", "") or "").split(","))
+                    "智能下载电影" in [t.strip() for t in str(getattr(item, "tags", "") or "").split(",")] or
+                    str(getattr(item, "category", "") or "").strip() == self._torrent_category)
             }
             for task_hash, torrent in targets.items():
                 if "智能下载电影" not in str(getattr(torrent, "tags", "") or ""):
@@ -3426,7 +3428,7 @@ class SmartMoviePush(_PluginBase):
             f"本轮 {len(plan)} 页，原始 {len(collected)} 部，可用 {len(movies)} 部，已完成 {state.sweeps} 轮全库遍历")
         return movies
 
-    def _candidate_buckets(self, scan_history: Optional[dict] = None) -> Dict[str, List[MediaInfo]]:
+    def _candidate_buckets(self, scan_history: Optional[dict] = None, exclude_ids: Optional[set] = None) -> Dict[str, List[MediaInfo]]:
         chain = TmdbChain()
         today = datetime.now().date()
         new_floor = today - timedelta(days=365)
@@ -3481,29 +3483,48 @@ class SmartMoviePush(_PluginBase):
                 ))
         self.save_data(self._candidate_cursor_key, (cursor + 5) % 20)
 
+        excluded = {str(x) for x in (exclude_ids or set())}
+
         def unique(items, predicate):
             output, seen = [], set()
             for media in items:
                 if media.type != MediaType.MOVIE or not media.tmdb_id:
                     continue
-                if media.tmdb_id in seen or not predicate(media):
+                tid = str(media.tmdb_id)
+                if tid in excluded or media.tmdb_id in seen or not predicate(media):
                     continue
                 seen.add(media.tmdb_id)
                 output.append(media)
             return output
 
-        new_movies = unique(new_source, lambda m: bool(
+        new_pred = lambda m: bool(
             self._release_date(m) and new_floor <= self._release_date(m) <= today
-            and float(getattr(m, "vote_average", 0) or 0) >= self._min_score))
-        recent_movies = unique(recent_source, lambda m: bool(
+            and float(getattr(m, "vote_average", 0) or 0) >= self._min_score)
+        recent_pred = lambda m: bool(
             self._release_date(m) and recent_floor <= self._release_date(m) < new_floor
             and float(getattr(m, "vote_average", 0) or 0) >= max(6.5, self._min_score)
-            and self._vote_count(m) >= 100))
-        classic_movies = unique(classic_source, lambda m: bool(
+            and self._vote_count(m) >= 100)
+        classic_pred = lambda m: bool(
             self._release_date(m) and self._release_date(m) < recent_floor
             and self._release_date(m).year >= self._all_library_start_year
             and float(getattr(m, "vote_average", 0) or 0) >= max(7.0, self._min_score)
-            and self._vote_count(m) >= 500))
+            and self._vote_count(m) >= 500)
+
+        new_movies = unique(new_source, new_pred)
+        if len(new_movies) < 15:
+            extra_pages = [((cursor + 5 + i) % 20) + 1 for i in range(3)]
+            new_source.extend(discover("popularity.desc", max(5.5, self._min_score), 30, new_floor.isoformat(), extra_pages))
+            new_movies = unique(new_source, new_pred)
+
+        recent_movies = unique(recent_source, recent_pred)
+        if len(recent_movies) < 15:
+            recent_source.extend(discover("popularity.desc", max(6.5, self._min_score), 200, recent_floor.isoformat(), random.sample(range(1, 51), 3)))
+            recent_movies = unique(recent_source, recent_pred)
+
+        classic_movies = unique(classic_source, classic_pred)
+        if len(classic_movies) < 15:
+            classic_source.extend(discover("vote_count.desc", max(7.0, self._min_score), 800, classic_floor, random.sample(range(1, 151), 3)))
+            classic_movies = unique(classic_source, classic_pred)
         if not self._all_library_enabled:
             random_movies = unique(random_source, lambda m: bool(
                 self._release_date(m) and self._release_date(m) <= today
@@ -4527,9 +4548,49 @@ class SmartMoviePush(_PluginBase):
             return False, f"MoviePilot 添加下载任务异常：{type(err).__name__}: {err}"
         if not download_id:
             return False, error or "未知错误"
+        self._set_torrent_category(str(download_id), self._torrent_category)
         self._record_download(media, download_id, source=origin, display_title=display_title)
         self._remove_queued_movie(media.tmdb_id)
         return True, None
+
+    def _set_torrent_category(self, download_id: str, category: str) -> bool:
+        """为本插件提交的 qBittorrent 种子设置独立分类（不设分类保存路径，避免移动文件）。"""
+        if not download_id or not category:
+            return False
+        try:
+            from app.helper.downloader import DownloaderHelper
+            services = DownloaderHelper().get_services(type_filter="qbittorrent")
+            svc_list = list(services.values()) if isinstance(services, dict) else list(services or [])
+        except Exception as err:
+            logger.debug(f"获取 qBittorrent 下载器实例失败，跳过分类设置：{err}")
+            return False
+        updated = False
+        for svc in svc_list:
+            inst = getattr(svc, "instance", None)
+            qbc = getattr(inst, "qbc", None)
+            if not inst or not qbc:
+                continue
+            try:
+                # 多下载器时优先确认该 hash 在当前 qB 实例内
+                try:
+                    found = qbc.torrents_info(torrent_hashes=download_id)
+                    if not found and len(svc_list) > 1:
+                        continue
+                except Exception:
+                    pass
+                try:
+                    qbc.torrents_create_category(name=category, save_path="")
+                except Exception:
+                    pass
+                if hasattr(inst, "set_torrent_category"):
+                    if inst.set_torrent_category(download_id, category):
+                        updated = True
+                else:
+                    qbc.torrents_set_category(category=category, torrent_hashes=download_id)
+                    updated = True
+            except Exception as err:
+                logger.warning(f"设置种子分类 {category} 失败（{download_id[:8]}）：{err}")
+        return updated
 
     @staticmethod
     def _prefetch_mteam_torrent(context: Context) -> Any:
@@ -5316,6 +5377,60 @@ class SmartMoviePush(_PluginBase):
             }
             self._library_snapshot_time = time.monotonic()
 
+    def _local_mp_library_snapshot(self) -> Optional[dict]:
+        """兜底读取 MoviePilot 本地 mediaserveritem 表中的电影 TMDB ID（兼容 MP v2 与 v3）。"""
+        import sqlite3
+        db_path = Path(settings.CONFIG_PATH) / "user.db"
+        if not db_path.exists():
+            return None
+        tmdb_ids: set = set()
+        title_years: set = set()
+        try:
+            conn = sqlite3.connect(str(db_path), timeout=5)
+            cur = conn.cursor()
+            cols = {r[1] for r in cur.execute("PRAGMA table_info(mediaserveritem)").fetchall()}
+            if "media_id" in cols:
+                rows = cur.execute(
+                    "SELECT media_id, title, year, media_source FROM mediaserveritem "
+                    "WHERE item_type IN ('电影', 'movie', 'Movie')"
+                ).fetchall()
+                for mid, title, year, src in rows:
+                    src_l = str(src or "").lower()
+                    if mid and (not src_l or "tmdb" in src_l or "themoviedb" in src_l):
+                        mid_s = str(mid).strip()
+                        if mid_s.isdigit():
+                            tmdb_ids.add(mid_s)
+                    t_norm = " ".join(str(title or "").casefold().split())
+                    y_norm = str(year or "")[:4]
+                    if t_norm and y_norm:
+                        title_years.add((t_norm, y_norm))
+            elif "tmdbid" in cols:
+                rows = cur.execute(
+                    "SELECT tmdbid, title, year FROM mediaserveritem "
+                    "WHERE item_type IN ('电影', 'movie', 'Movie')"
+                ).fetchall()
+                for mid, title, year in rows:
+                    if mid:
+                        mid_s = str(mid).strip()
+                        if mid_s.isdigit():
+                            tmdb_ids.add(mid_s)
+                    t_norm = " ".join(str(title or "").casefold().split())
+                    y_norm = str(year or "")[:4]
+                    if t_norm and y_norm:
+                        title_years.add((t_norm, y_norm))
+            conn.close()
+        except Exception as err:
+            logger.warning(f"读取 MoviePilot 本地 mediaserveritem 失败：{err}")
+            return None
+        if not tmdb_ids and not title_years:
+            return None
+        return {
+            "servers": ("mp_local",),
+            "tmdb_ids": tmdb_ids,
+            "title_years": title_years,
+            "source": "mp_local",
+        }
+
     def _library_snapshot_for_scan(self, force: bool = False) -> Optional[dict]:
         """每轮复用最近的 Emby 全量索引；失败时回退到 MP 原有逐部核验。"""
         module = ModuleManager().get_running_module("EmbyModule")
@@ -5324,6 +5439,10 @@ class SmartMoviePush(_PluginBase):
                    if getattr(conf, "enabled", False) and getattr(conf, "type", "") == "emby"]
         names = tuple(sorted(str(name) for name, _ in servers))
         if not servers:
+            fallback = self._local_mp_library_snapshot()
+            if fallback:
+                self._append_plugin_log("媒体库索引", f"未启用 Emby 服务器，已使用 MoviePilot 本地媒体库缓存（{len(fallback['tmdb_ids'])} 部电影）", "warning")
+                return fallback
             self._append_plugin_log("Emby", "没有已启用的 Emby 服务器，随机和年度补位已暂停", "error")
             return None
         with self._library_snapshot_lock:
@@ -5336,9 +5455,17 @@ class SmartMoviePush(_PluginBase):
             try:
                 indexes.append((name, *self._emby_index_for_server(conf.config or {})))
             except Exception as err:
+                fallback = self._local_mp_library_snapshot()
+                if fallback:
+                    self._append_plugin_log("媒体库索引", f"预取 Emby 失败（{name}：{type(err).__name__}），已自动兜底使用 MP 本地媒体库缓存（{len(fallback['tmdb_ids'])} 部电影）", "warning")
+                    return fallback
                 self._report_error("Emby", f"预取 Emby 电影索引失败：{name}：{type(err).__name__}：{err}；随机和年度补位暂停")
                 return None
         if not any(by_tmdb or by_title_year for _, by_tmdb, by_title_year in indexes):
+            fallback = self._local_mp_library_snapshot()
+            if fallback:
+                self._append_plugin_log("媒体库索引", f"Emby 返回空目录，已自动兜底使用 MP 本地媒体库缓存（{len(fallback['tmdb_ids'])} 部电影）", "warning")
+                return fallback
             self._report_error("Emby", "Emby 返回空电影目录；随机和年度补位暂停，请检查服务器地址与权限")
             return None
         self._remember_library_snapshot(indexes, list(names))
@@ -6112,18 +6239,22 @@ class SmartMoviePush(_PluginBase):
             scan_history = self._load_scan_cache(include_expired=True)
             scan_cache = self._load_scan_cache()
             search_scope = self._scan_scope()
-            buckets = ({"monthly": [MediaInfo(tmdb_info=item["info"])
-                                    for item in month_task.get("candidates") or [] if item.get("info")]
-                       } if month_task else self._candidate_buckets(scan_history))
-            trace("候选获取", "；".join(f"{name} {len(items)} 部" for name, items in buckets.items()))
             self._set_run_status(run_id, source, "读取媒体库索引", "批量获取 Emby 电影目录", target=target, selected=0, searched=0, sent=0)
             library_snapshot = self._library_snapshot_for_scan()
             if library_snapshot:
-                trace("媒体库索引", f"已载入 {len(library_snapshot['tmdb_ids'])} 个 TMDB ID；候选查询将使用内存比对")
+                src_label = "MP 本地库兜底" if library_snapshot.get("source") == "mp_local" else "Emby 内存索引"
+                trace("媒体库索引", f"已载入 {len(library_snapshot['tmdb_ids'])} 个 TMDB ID（{src_label}）；候选获取阶段即直接排除已入库影片")
             else:
-                trace("媒体库索引", "完整 Emby 索引暂不可用，自动下载暂缓，避免重复提交", "warning")
+                trace("媒体库索引", "完整媒体库索引暂不可用，自动下载暂缓，避免重复提交", "warning")
                 if auto_mode:
                     return
+            exclude_ids = set(pushed_ids) | set(suppressed_ids) | set(no_resource_ids)
+            if library_snapshot:
+                exclude_ids.update(library_snapshot.get("tmdb_ids") or set())
+            buckets = ({"monthly": [MediaInfo(tmdb_info=item["info"])
+                                    for item in month_task.get("candidates") or [] if item.get("info")]
+                       } if month_task else self._candidate_buckets(scan_history, exclude_ids=exclude_ids))
+            trace("候选获取", "；".join(f"{name} {len(items)} 部" for name, items in buckets.items()))
             try:
                 active_mp_ids = self._mp_active_movie_ids(DownloadChain().downloading() or [])
             except Exception as err:
