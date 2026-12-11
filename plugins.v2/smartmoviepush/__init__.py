@@ -92,7 +92,7 @@ class SmartMoviePush(_PluginBase):
     plugin_name = "智能下载电影资源_惹咪之北"
     plugin_desc = "从新片、近期口碑、经典热门和随机发现中筛选影视资源并推送或自动下载。"
     plugin_icon = "Telegram_A.png"
-    plugin_version = "0.9.109"
+    plugin_version = "0.9.110"
     plugin_author = "kingsnakerrr"
     author_url = "https://github.com/kingsnakerrr"
     plugin_config_prefix = "smartmoviepush_"
@@ -1644,7 +1644,14 @@ class SmartMoviePush(_PluginBase):
             "SMARTMOVIEPUSH_ACCESS_SALT 与 SMARTMOVIEPUSH_ACCESS_DIGEST 后重启 MoviePilot"
         )
 
+    def _access_password_configured(self) -> bool:
+        auth = self.get_data(self._access_auth_key)
+        return bool(isinstance(auth, dict) and auth.get("salt") and auth.get("digest"))
+
     def _valid_access_token(self, token: Any) -> bool:
+        # 未配置环境变量访问密码的新安装默认直接放行，不再锁死在密码界面。
+        if not self._access_password_configured():
+            return True
         raw_token = str(token or "").strip()
         if not raw_token:
             return False
