@@ -691,7 +691,7 @@ function selectCatalogPageUnowned() {
   catalogSelected.value = Array.from(new Set([...catalogSelected.value, ...ids]))
 }
 
-async function queueCatalogMovies(ids) {
+async function queueCatalogMovies(ids, priority = false) {
   if (!ids?.length) return
   loading.value = true
   error.value = ''
@@ -700,6 +700,7 @@ async function queueCatalogMovies(ids) {
       action: 'catalog_queue_movies',
       access_token: accessToken.value,
       tmdb_ids: ids,
+      priority: Boolean(priority),
     })
     const body = envelope(response)
     if (body?.success === false) {
@@ -1090,7 +1091,7 @@ onUnmounted(() => {
         <VBtn :variant="activePage === 'catalog' ? 'flat' : 'text'" :color="activePage === 'catalog' ? 'primary' : undefined" role="tab" :aria-selected="activePage === 'catalog'" @click="switchPage('catalog')">电影片库</VBtn>
         <VBtn :variant="activePage === 'telegram' ? 'flat' : 'text'" :color="activePage === 'telegram' ? 'primary' : undefined" role="tab" :aria-selected="activePage === 'telegram'" @click="switchPage('telegram')">Telegram 设置</VBtn>
       </div>
-      <VChip size="small" variant="tonal" color="primary" class="page-version page-version-clickable" title="点击检查并升级到 GitHub 最新版" @click="openUpgradeDialog">v{{ summary.plugin_version || '1.0.2' }}</VChip>
+      <VChip size="small" variant="tonal" color="primary" class="page-version page-version-clickable" title="点击检查并升级到 GitHub 最新版" @click="openUpgradeDialog">v{{ summary.plugin_version || '1.0.3' }}</VChip>
     </div>
     <div v-if="activePage === 'random'" class="page-panel" role="tabpanel">
     <div class="status-grid mb-3">
@@ -1106,13 +1107,6 @@ onUnmounted(() => {
         <VCard variant="tonal" color="primary" class="pa-4 h-100 status-card">
           <div class="d-flex align-center justify-space-between mb-2"><div><div class="text-caption">定时推送</div><div class="text-h6 font-weight-bold">{{ diskGuard.active ? '硬盘保护暂停' : (controlForm.auto_push ? '已开启' : '已暂停') }}</div></div><VSwitch v-model="controlForm.auto_push" color="primary" hide-details :disabled="!controlForm.enabled" @update:model-value="value => saveControlSettings({ auto_push: value })" /></div>
           <VSelect v-model="controlForm.push_interval_minutes" :items="intervalItems" density="compact" label="推送间隔" hide-details :disabled="!controlForm.enabled" @update:model-value="value => saveControlSettings({ push_interval_minutes: value })" />
-        </VCard>
-      </div>
-      <div class="status-item">
-        <VCard variant="tonal" color="warning" class="pa-4 h-100 status-card">
-          <div class="d-flex align-center justify-space-between"><div class="text-caption">随机自动下载补位</div><VSwitch v-model="controlForm.random_download_enabled" color="warning" hide-details :disabled="!controlForm.enabled" @update:model-value="value => saveControlSettings({ random_download_enabled: value })" /></div>
-          <div class="text-caption mb-2">下载模式</div>
-          <VSelect v-model="controlForm.auto_download" :items="downloadModeItems" density="compact" hide-details :disabled="!controlForm.enabled" @update:model-value="value => saveControlSettings({ auto_download: value })" />
         </VCard>
       </div>
       <div class="status-item">
@@ -1518,7 +1512,8 @@ onUnmounted(() => {
             <div class="d-flex flex-wrap align-center ga-2">
               <VBtn size="small" variant="tonal" :disabled="!catalogItems.some(i => !i.in_emby)" @click="selectCatalogPageUnowned">全选本页未入库</VBtn>
               <VBtn size="small" variant="text" :disabled="!catalogSelected.length" @click="catalogSelected = []">清空选择</VBtn>
-              <VBtn size="small" color="success" variant="flat" :disabled="!catalogSelected.length" :loading="loading" @click="queueCatalogMovies(catalogSelected)">加入下载队列（{{ catalogSelected.length }} 部）</VBtn>
+              <VBtn size="small" color="success" variant="flat" :disabled="!catalogSelected.length" :loading="loading" @click="queueCatalogMovies(catalogSelected, false)">加入等候下载（{{ catalogSelected.length }} 部）</VBtn>
+              <VBtn size="small" color="warning" variant="flat" :disabled="!catalogSelected.length" :loading="loading" @click="queueCatalogMovies(catalogSelected, true)">⚡ 插队优先下载（{{ catalogSelected.length }} 部）</VBtn>
               <VBtn size="small" variant="tonal" color="success" :loading="loading" @click="syncCatalogEmby">刷新媒体库标记</VBtn>
             </div>
             <div class="text-caption text-medium-emphasis">共匹配 {{ catalogTotal }} 部 · 第 {{ catalogPage }} / {{ Math.max(1, Math.ceil(catalogTotal / catalogPageSize)) }} 页</div>
@@ -1546,7 +1541,8 @@ onUnmounted(() => {
                 <div class="mp-hover-overview">{{ item.overview || '暂无简介' }}</div>
                 <div class="mp-hover-actions">
                   <button type="button" class="mp-hover-btn" title="查看详情" @click.stop="openCatalogDetail(item)">🔍</button>
-                  <button v-if="!item.in_emby" type="button" class="mp-hover-btn" title="加入下载队列" @click.stop="queueCatalogMovies([Number(item.tmdb_id)])">⬇</button>
+                  <button v-if="!item.in_emby" type="button" class="mp-hover-btn" title="加入等候下载" @click.stop="queueCatalogMovies([Number(item.tmdb_id)], false)">⬇</button>
+                  <button v-if="!item.in_emby" type="button" class="mp-hover-btn" title="插队优先下载" @click.stop="queueCatalogMovies([Number(item.tmdb_id)], true)">⚡</button>
                   <button type="button" class="mp-hover-btn" title="不再推送" @click.stop="suppressCatalogMovie(item)">🚫</button>
                 </div>
               </div>
@@ -1580,7 +1576,8 @@ onUnmounted(() => {
               <div v-if="catalogDetail.original_title && catalogDetail.original_title !== catalogDetail.title" class="text-caption text-medium-emphasis mb-2">原名：{{ catalogDetail.original_title }}</div>
               <div class="text-body-2 mb-3" style="line-height: 1.6;">{{ catalogDetail.overview || '暂无简介' }}</div>
               <div class="d-flex flex-wrap ga-2">
-                <VBtn v-if="!catalogDetail.in_emby" color="success" variant="flat" size="small" :loading="loading" @click="queueCatalogMovies([Number(catalogDetail.tmdb_id)])">加入下载队列</VBtn>
+                <VBtn v-if="!catalogDetail.in_emby" color="success" variant="flat" size="small" :loading="loading" @click="queueCatalogMovies([Number(catalogDetail.tmdb_id)], false)">加入等候下载</VBtn>
+                <VBtn v-if="!catalogDetail.in_emby" color="warning" variant="flat" size="small" :loading="loading" @click="queueCatalogMovies([Number(catalogDetail.tmdb_id)], true)">⚡ 插队优先下载</VBtn>
                 <VBtn color="error" variant="tonal" size="small" :loading="loading" @click="suppressCatalogMovie(catalogDetail)">不再推送</VBtn>
                 <VBtn variant="tonal" size="small" :href="`https://www.themoviedb.org/movie/${catalogDetail.tmdb_id}?language=zh-CN`" target="_blank" rel="noopener noreferrer">TMDB 页面</VBtn>
               </div>

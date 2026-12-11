@@ -93,7 +93,7 @@ class SmartMoviePush(_PluginBase):
     plugin_name = "智能下载电影资源_惹咪之北"
     plugin_desc = "从新片、近期口碑、经典热门和随机发现中筛选影视资源并推送或自动下载。"
     plugin_icon = "Telegram_A.png"
-    plugin_version = "1.0.2"
+    plugin_version = "1.0.3"
     plugin_author = "kingsnakerrr"
     author_url = "https://github.com/kingsnakerrr"
     plugin_config_prefix = "smartmoviepush_"
@@ -113,8 +113,8 @@ class SmartMoviePush(_PluginBase):
         "started_at": "", "finished_at": "", "cancel_requested": False, "params": {},
     }
     _auto_push = False
-    _auto_download = False
-    _random_download_enabled = False
+    _auto_download = True
+    _random_download_enabled = True
     _onlyonce = False
     _cron = "0 * * * *"
     _push_interval_minutes = 60
@@ -215,8 +215,8 @@ class SmartMoviePush(_PluginBase):
         config = config or {}
         self._enabled = bool(config.get("enabled", False))
         self._auto_push = bool(config.get("auto_push", False))
-        self._auto_download = bool(config.get("auto_download", False))
-        self._random_download_enabled = bool(config.get("random_download_enabled", False))
+        self._auto_download = True
+        self._random_download_enabled = True
         self._annual_dispatch_enabled = bool(config.get("annual_dispatch_enabled", False))
         self._annual_dispatch_count = max(1, min(int(config.get("annual_dispatch_count") or 5), 50))
         self._annual_max_active_downloads = max(1, min(int(config.get("annual_max_active_downloads") or 5), 50))
@@ -1259,6 +1259,7 @@ class SmartMoviePush(_PluginBase):
 
     def _api_catalog_queue_movies(self, payload: dict) -> dict:
         raw_ids = payload.get("tmdb_ids") or []
+        priority = bool(payload.get("priority"))
         ids = [int(str(x)) for x in raw_ids if str(x).isdigit()]
         if not ids:
             return {"success": False, "message": "请先勾选至少一部电影"}
@@ -1272,13 +1273,25 @@ class SmartMoviePush(_PluginBase):
             active_ids = set()
         with self._queue_lock:
             queue = self._load_download_queue()
-            queued_ids = {str(e.get("tmdb_id")) for e in queue}
+            existing_map = {str(e.get("tmdb_id")): e for e in queue}
             new_entries = []
+            promoted = 0
             skipped = 0
+            promoted_ids = set()
             for tid in ids:
                 tid_s = str(tid)
-                if tid_s in lib_ids or tid_s in plugin_ids or tid_s in active_ids or tid_s in queued_ids:
+                if tid_s in lib_ids or tid_s in plugin_ids or tid_s in active_ids:
                     skipped += 1
+                    continue
+                if tid_s in existing_map:
+                    if priority:
+                        entry = dict(existing_map[tid_s])
+                        entry["source"] = "catalog"
+                        new_entries.append(entry)
+                        promoted_ids.add(tid_s)
+                        promoted += 1
+                    else:
+                        skipped += 1
                     continue
                 qres = db.query_movies(search=tid_s, page=1, page_size=5)
                 row = next((r for r in qres["items"] if int(r["tmdb_id"]) == tid), None)
@@ -1292,30 +1305,36 @@ class SmartMoviePush(_PluginBase):
                     "key": hashlib.sha1(f"{tid_s}|{datetime.now().isoformat()}".encode()).hexdigest()[:12],
                     "tmdb_id": tid,
                     "title": display,
-                    "source": "annual",
+                    "source": "catalog",
                     "torrent_identity": "",
                     "channel": None,
                     "userid": None,
                     "created_at": datetime.now().isoformat(timespec="seconds"),
                     "attempts": 0,
                 })
-                queued_ids.add(tid_s)
+                existing_map[tid_s] = new_entries[-1]
             if new_entries:
-                ordered = (
-                    [e for e in queue if e.get("source") == "annual"]
-                    + new_entries
-                    + [e for e in queue if e.get("source") != "annual"]
-                )
+                remaining = [e for e in queue if str(e.get("tmdb_id")) not in promoted_ids]
+                if priority:
+                    # 插队到非年度队列最前面（甚至所有任务最前面），优先补位下载
+                    ordered = new_entries + remaining
+                else:
+                    ordered = remaining + new_entries
                 self.save_data(self._download_queue_key, ordered[:2000])
-        hint = ""
-        if not self._enabled:
-            hint = "（当前插件总开关已关闭，开启插件并启动年度推送后将自动下载）"
-        elif not self._annual_dispatch_enabled:
-            hint = "（请到「按年下载」点击「启动推送下载」开始自动补位）"
+        added_count = len(new_entries) - promoted
+        action_label = "插队优先下载" if priority else "加入随机等候下载"
+        parts = []
+        if added_count:
+            parts.append(f"新加入 {added_count} 部")
+        if promoted:
+            parts.append(f"置顶插队 {promoted} 部")
+        if skipped:
+            parts.append(f"跳过已有/重复 {skipped} 部")
+        hint = "（当前插件已关闭，开启插件后将自动补位下载）" if not self._enabled else ""
         return {
             "success": True,
-            "message": f"已加入候选队列 {len(new_entries)} 部，跳过已有/重复 {skipped} 部{hint}",
-            "data": {"queued": len(new_entries), "skipped": skipped},
+            "message": f"{action_label}：{'，'.join(parts) or '无变更'}{hint}",
+            "data": {"queued": added_count, "promoted": promoted, "skipped": skipped, "priority": priority},
         }
 
     def _api_catalog_suppress_movie(self, payload: dict) -> dict:
