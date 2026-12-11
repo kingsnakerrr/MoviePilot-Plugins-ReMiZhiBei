@@ -1126,7 +1126,7 @@ onUnmounted(() => {
 }
 .status-card :deep(.v-field) { min-width: 0; }
 .status-card .text-caption { line-height: 1.25; }
-.disk-guard-item { grid-column: span 6; }
+.disk-guard-item { grid-column: span 3; }
 .disk-controls-grid {
   display: grid;
   grid-template-columns: 1.15fr 1.35fr 1fr 1fr;
