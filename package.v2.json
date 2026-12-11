@@ -6,7 +6,7 @@
     "icon": "https://raw.githubusercontent.com/jxxghp/MoviePilot-Plugins/main/icons/Telegram_A.png",
     "author": "kingsnakerrr",
     "level": 1,
-    "system_version": ">=2.5.7,<3",
+    "system_version": ">=2.5.7",
     "history": {
       "v0.9.109": "插件名称统一更名为「智能下载电影资源_惹咪之北」，与电视剧插件命名对齐。",
       "v0.9.108": "硬盘保护仅暂停本插件未完成下载任务（不动已完成做种与其他任务），空间达恢复线自动恢复下载；classic 经典分组统一套用起始年份下限；硬盘保护日志降噪。",
@@ -29,7 +29,8 @@
       "v0.9.80": "修正「全库随机起始年份」配置读取错误：上一版把边界钳制写成 min(1900, max(1900, x))，任何配置都会被强制改成 1900，导致随机池混入大量默片、浪费站点查询额度。现按配置生效（默认 1950）；已生成的旧游标会在下一次扫描时自动重建为正确年份区间，无需手工清数据。",
       "v0.9.79": "修复随机下载逐渐抓不到片：1) 无资源名单不再永久生效，改为按「站点无种子/资源被规则过滤/接口异常」三类分级冷却并自动过期；2) 严格规则全灭时可用精确匹配降级重试，避免误判封存；3) 随机候选改为按年份×排序分区轮转，覆盖整个 TMDB 电影库，不再只抽固定少数页面。新增「随机池覆盖全库」「全库随机起始年份」「严格规则全灭时降级匹配」三项配置。",
       "v0.9.78": "稳定版基线：年度队列与随机队列独立限流，下载记录归档，Emby 入库核验。"
-    }
+    },
+    "v3": true
   },
   "SmartTVPush": {
     "name": "智能下载电视剧资源_惹咪之北",
@@ -38,7 +39,7 @@
     "icon": "https://raw.githubusercontent.com/jxxghp/MoviePilot-Plugins/main/icons/Telegram_A.png",
     "author": "kingsnakerrr",
     "level": 1,
-    "system_version": ">=2.5.7,<3",
+    "system_version": ">=2.5.7",
     "history": {
       "v0.3.14": "修复动漫目录同步遇到 TMDB 404 失效条目反复卡死游标；动漫/剧集整季核验自动忽略 NCOP/NCED/PV/CM/Menu/Extras 等标准特典花絮，不再误杀 BDRip 整季包；PT 搜索优先按 IMDb ID 精确检索；硬盘保护仅暂停本插件未完成种子并在恢复线自动恢复；PT 协调器改用无锁等待避免与电影插件互相锁库；放宽 Emby 连接超时。",
       "v0.3.13": "接入跨插件 PT 请求协调器，与电影插件共享站点请求节拍与限流冷却状态。",
@@ -68,7 +69,8 @@
       "v0.1.2": "独立 Telegram 机器人 Token、管理员数字 ID、接收频道；新增三分类共用设置标签与频道按钮回调监听。",
       "v0.1.1": "只推送种子文件清单与 TMDB 已播完集数吻合的完整季度；同一剧可一次推荐并下载多个完整季。",
       "v0.1.0": "首版：随机电视剧、按首播年份电视剧、日本动漫三类独立推送；手动推荐按间隔过期撤回；自动提交 MoviePilot 下载链。"
-    }
+    },
+    "v3": true
   },
   "RcloneManager": {
     "name": "Rclone Manager 控制台",
@@ -77,7 +79,7 @@
     "icon": "https://rclone.org/img/rclone-32x32.png",
     "author": "kingsnakerrr",
     "level": 1,
-    "system_version": ">=2.5.7,<3",
+    "system_version": ">=2.5.7",
     "history": {
       "v0.3.5": "修复任务在未开启总开关但手动/监听运行中时被误显为已停用的问题（优先显示运行中与异常状态）；支持自定义网页地址用于后端状态查询。",
       "v0.3.4": "联动独立管理器的新错误记录：已确认的 OOM 与原因未确认的强制终止分开显示；其他传输错误显示简短原因，详情仍在原管理器日志中。",
@@ -85,7 +87,8 @@
       "v0.3.0": "增加未安装时的一键安装和安装后的卸载按钮；复用本机镜像，卸载只移除容器、保留镜像及任务数据；提示 signal: killed 的内存风险。",
       "v0.2.0": "改为独立 Rclone Manager 控制台：服务启动/停止、实时传输和任务状态、原站跳转；不再在 MoviePilot 内创建传输任务。",
       "v0.1.0": "原生任务管理、定时与目录监控、日志、云盘挂载、目录浏览、OpenList 刷新及旧任务导入。"
-    }
+    },
+    "v3": true
   },
   "EmbyNotifier": {
     "name": "Emby 入库通知",
@@ -94,10 +97,11 @@
     "icon": "https://raw.githubusercontent.com/jxxghp/MoviePilot-Plugins/main/icons/Emby_A.png",
     "author": "kingsnakerrr",
     "level": 1,
-    "system_version": ">=2.5.7,<3",
+    "system_version": ">=2.5.7",
     "history": {
       "v1.1.0": "移除硬编码主机名，支持自定义控制台地址、内部健康检查地址和数据库路径；增加启用开关；本机探测自动绕过代理并兼容 302/303/401/403；修复 SQLite 连接泄漏并展示最近一次 Webhook 推送记录。",
       "v1.0.1": "初始版本：在 MoviePilot 插件页展示同机 Emby Telegram 通知服务状态与控制台入口。"
-    }
+    },
+    "v3": true
   }
 }
