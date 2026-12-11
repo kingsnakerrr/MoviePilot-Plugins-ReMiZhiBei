@@ -55,6 +55,7 @@ from . import no_resource_policy as miss_policy
 from .torrent_preflight import validate_movie_files
 from .pt_coordinator import PTCoordinator, PTCoordinatorError
 from .seed_policy import enough_seeders
+from .catalog_db import COUNTRY_LABELS, MovieCatalogDB, TMDB_GENRE_MAP
 from .dispatch_policy import (
     interleave_candidates,
     rotated_plans,
@@ -92,7 +93,7 @@ class SmartMoviePush(_PluginBase):
     plugin_name = "智能下载电影资源_惹咪之北"
     plugin_desc = "从新片、近期口碑、经典热门和随机发现中筛选影视资源并推送或自动下载。"
     plugin_icon = "Telegram_A.png"
-    plugin_version = "0.9.119"
+    plugin_version = "1.0.0"
     plugin_author = "kingsnakerrr"
     author_url = "https://github.com/kingsnakerrr"
     plugin_config_prefix = "smartmoviepush_"
@@ -103,6 +104,14 @@ class SmartMoviePush(_PluginBase):
     _torrent_category = "moviedownload_rmzb"
     _plugin_repo_url = "https://github.com/kingsnakerrr/MoviePilot-Plugins-ReMiZhiBei/"
     _plugin_package_url = "https://raw.githubusercontent.com/kingsnakerrr/MoviePilot-Plugins-ReMiZhiBei/main/package.v2.json"
+    _catalog_db_instance: Optional[MovieCatalogDB] = None
+    _catalog_sync_lock = threading.Lock()
+    _catalog_cancel_event = threading.Event()
+    _catalog_sync_state: Dict[str, Any] = {
+        "running": False, "phase": "", "current_year": 0, "done_years": 0, "total_years": 0,
+        "fetched": 0, "upserted": 0, "percent": 0, "message": "", "error": "",
+        "started_at": "", "finished_at": "", "cancel_requested": False, "params": {},
+    }
     _auto_push = False
     _auto_download = False
     _random_download_enabled = False
@@ -423,6 +432,18 @@ class SmartMoviePush(_PluginBase):
                 "name": "核对本插件电影的 MoviePilot 整理结果",
                 "trigger": CronTrigger.from_crontab("*/5 * * * *", timezone=settings.TZ),
                 "func": self.reconcile_mp_transfer_results,
+            },
+            {
+                "id": "SmartMoviePushCatalogEmbySync",
+                "name": "同步媒体库入库/删除标记到本地 TMDB 电影库",
+                "trigger": CronTrigger.from_crontab("*/10 * * * *", timezone=settings.TZ),
+                "func": self.sync_catalog_emby_job,
+            },
+            {
+                "id": "SmartMoviePushCatalogDailySync",
+                "name": "每日增量更新本地 TMDB 电影库",
+                "trigger": CronTrigger.from_crontab("10 4 * * *", timezone=settings.TZ),
+                "func": self.sync_catalog_daily_job,
             },
         ]
 
@@ -882,6 +903,428 @@ class SmartMoviePush(_PluginBase):
             "success": True,
             "message": "已升级到 GitHub 最新版本并重载插件，请按 Ctrl+Shift+R 刷新页面查看最新版。",
         }
+
+    def _get_catalog_db(self) -> MovieCatalogDB:
+        if self._catalog_db_instance is None:
+            db_path = Path(settings.CONFIG_PATH) / "smartmoviepush_catalog.db"
+            self._catalog_db_instance = MovieCatalogDB(db_path)
+        return self._catalog_db_instance
+
+    @staticmethod
+    def _catalog_row_to_mediainfo(row: Dict[str, Any]) -> MediaInfo:
+        info = {
+            "id": int(row["tmdb_id"]),
+            "title": row.get("title") or "",
+            "original_title": row.get("original_title") or "",
+            "overview": row.get("overview") or "",
+            "release_date": row.get("release_date") or (f"{row['year']}-01-01" if row.get("year") else ""),
+            "vote_average": float(row.get("vote_average") or 0.0),
+            "vote_count": int(row.get("vote_count") or 0),
+            "popularity": float(row.get("popularity") or 0.0),
+            "poster_path": row.get("poster_path") or "",
+            "original_language": row.get("original_language") or "",
+        }
+        media = MediaInfo(tmdb_info=info)
+        media.type = MediaType.MOVIE
+        if row.get("imdb_id") and not getattr(media, "imdb_id", None):
+            media.imdb_id = row["imdb_id"]
+        return media
+
+    def _candidate_buckets_from_catalog(
+        self,
+        today,
+        scan_history: Optional[dict] = None,
+        exclude_ids: Optional[set] = None,
+    ) -> Optional[Dict[str, List[MediaInfo]]]:
+        """优先从本地 SQLite 电影片库直接选片（0 次 TMDB 请求，自动排除已入库）。"""
+        try:
+            db = self._get_catalog_db()
+            stats = db.get_stats()
+            if stats.get("total", 0) <= 0:
+                return None
+            cur_year = today.year
+            new_rows = db.pick_candidates(
+                "new", limit=max(self._new_count * 4, 24),
+                min_score=self._min_score, min_votes=20,
+                start_year=self._all_library_start_year, current_year=cur_year, exclude_ids=exclude_ids,
+            )
+            recent_rows = db.pick_candidates(
+                "recent", limit=max(self._recent_count * 4, 20),
+                min_score=self._min_score, min_votes=50,
+                start_year=self._all_library_start_year, current_year=cur_year, exclude_ids=exclude_ids,
+            )
+            classic_rows = db.pick_candidates(
+                "classic", limit=max(self._classic_count * 4, 20),
+                min_score=self._min_score, min_votes=200,
+                start_year=self._all_library_start_year, current_year=cur_year, exclude_ids=exclude_ids,
+            )
+            random_rows = db.pick_candidates(
+                "random", limit=max(self._random_count * 4, 24),
+                min_score=self._min_score, min_votes=self._min_votes,
+                start_year=self._all_library_start_year, current_year=cur_year, exclude_ids=exclude_ids,
+            )
+            return {
+                "new": self._rank_candidates([self._catalog_row_to_mediainfo(r) for r in new_rows], recency_weight=0.20, scan_history=scan_history),
+                "recent": self._rank_candidates([self._catalog_row_to_mediainfo(r) for r in recent_rows], recency_weight=0.15, scan_history=scan_history),
+                "classic": self._rank_candidates([self._catalog_row_to_mediainfo(r) for r in classic_rows], recency_weight=0.02, scan_history=scan_history),
+                "random": self._rank_candidates([self._catalog_row_to_mediainfo(r) for r in random_rows], recency_weight=0.04, scan_history=scan_history),
+            }
+        except Exception as err:
+            logger.warning(f"从本地电影片库选片异常，回退在线模式：{err}")
+            return None
+
+    def _tmdb_discover_page(
+        self,
+        page: int = 1,
+        year: Optional[int] = None,
+        date_gte: str = "",
+        date_lte: str = "",
+        min_score: Optional[float] = None,
+        min_votes: Optional[int] = None,
+        origin_country: str = "",
+        sort_by: str = "vote_count.desc",
+    ) -> Tuple[List[Dict[str, Any]], int]:
+        domain = str(getattr(settings, "TMDB_API_DOMAIN", "api.themoviedb.org") or "api.themoviedb.org").strip()
+        api_key = str(getattr(settings, "TMDB_API_KEY", "") or "").strip()
+        if not api_key:
+            raise RuntimeError("MoviePilot 未配置 TMDB_API_KEY")
+        params: Dict[str, Any] = {
+            "api_key": api_key,
+            "language": "zh-CN",
+            "include_adult": "false",
+            "include_video": "false",
+            "sort_by": sort_by,
+            "page": int(page),
+        }
+        if year:
+            params["primary_release_year"] = int(year)
+        if date_gte:
+            params["primary_release_date.gte"] = date_gte
+        if date_lte:
+            params["primary_release_date.lte"] = date_lte
+        if min_score is not None and float(min_score) > 0:
+            params["vote_average.gte"] = float(min_score)
+        if min_votes is not None and int(min_votes) > 0:
+            params["vote_count.gte"] = int(min_votes)
+        if origin_country:
+            params["with_origin_country"] = origin_country
+        url = f"https://{domain}/3/discover/movie"
+        last_err = None
+        for attempt in range(3):
+            try:
+                res = RequestUtils(timeout=20, proxies=settings.PROXY).get_res(url, params=params)
+                if res is not None and res.status_code == 200:
+                    body = res.json() or {}
+                    results = body.get("results") or []
+                    if origin_country:
+                        for r in results:
+                            r["origin_country"] = [origin_country]
+                    total_pages = min(int(body.get("total_pages") or 1), 500)
+                    return results, total_pages
+                if res is not None and res.status_code == 429:
+                    time.sleep(2 + attempt * 2)
+                    continue
+                last_err = RuntimeError(f"TMDB HTTP {getattr(res, 'status_code', '无响应')}")
+            except Exception as err:
+                last_err = err
+            time.sleep(1 + attempt)
+        raise last_err or RuntimeError("TMDB 请求失败")
+
+    def _run_catalog_sync_worker(
+        self,
+        min_score: Optional[float],
+        min_votes: Optional[int],
+        start_year: Optional[int],
+        end_year: Optional[int],
+    ) -> None:
+        db = self._get_catalog_db()
+        cur_year = datetime.now().year
+        y_start = int(start_year) if start_year and int(start_year) >= 1900 else 1900
+        y_end = int(end_year) if end_year and int(end_year) >= y_start else cur_year
+        y_end = min(y_end, cur_year + 1)
+        years = list(range(y_end, y_start - 1, -1))
+        major_countries = ["CN", "HK", "TW", "US", "JP", "KR", "GB", "FR", "DE", "IN"]
+        try:
+            fetched_total = 0
+            upserted_total = 0
+            for idx, yr in enumerate(years):
+                if self._catalog_cancel_event.is_set():
+                    self._catalog_sync_state.update({
+                        "running": False, "phase": "已取消",
+                        "message": f"任务已手动取消（已完成 {idx}/{len(years)} 个年份，入库 {upserted_total} 部，已有数据完整保留）",
+                        "finished_at": datetime.now().isoformat(timespec="seconds"),
+                    })
+                    return
+                self._catalog_sync_state.update({
+                    "phase": f"正在拉取 {yr} 年电影",
+                    "current_year": yr,
+                    "done_years": idx,
+                    "total_years": len(years),
+                    "percent": int(idx * 100 / max(1, len(years))),
+                    "message": f"正在拉取 {yr} 年（{idx + 1}/{len(years)}），已处理 {upserted_total} 部",
+                })
+                page = 1
+                max_pages = 1
+                while page <= max_pages:
+                    if self._catalog_cancel_event.is_set():
+                        break
+                    items, total_pages = self._tmdb_discover_page(
+                        page=page, year=yr, min_score=min_score, min_votes=min_votes, sort_by="vote_count.desc"
+                    )
+                    max_pages = total_pages
+                    if items:
+                        fetched_total += len(items)
+                        upserted_total += db.upsert_movies(items)
+                        self._catalog_sync_state["fetched"] = fetched_total
+                        self._catalog_sync_state["upserted"] = upserted_total
+                    if not items:
+                        break
+                    page += 1
+                    time.sleep(0.18)
+                if self._catalog_cancel_event.is_set():
+                    continue
+                for cc in major_countries:
+                    if self._catalog_cancel_event.is_set():
+                        break
+                    c_page = 1
+                    c_max = 1
+                    while c_page <= min(c_max, 5):
+                        if self._catalog_cancel_event.is_set():
+                            break
+                        c_items, c_total = self._tmdb_discover_page(
+                            page=c_page, year=yr, min_score=min_score, min_votes=min_votes,
+                            origin_country=cc, sort_by="vote_count.desc",
+                        )
+                        c_max = c_total
+                        if c_items:
+                            fetched_total += len(c_items)
+                            upserted_total += db.upsert_movies(c_items)
+                            self._catalog_sync_state["fetched"] = fetched_total
+                            self._catalog_sync_state["upserted"] = upserted_total
+                        if not c_items:
+                            break
+                        c_page += 1
+                        time.sleep(0.15)
+            if not self._catalog_cancel_event.is_set():
+                self._catalog_sync_state["phase"] = "正在核对媒体库已入库标记"
+                self.sync_catalog_emby_job(force=True)
+                self._catalog_sync_state.update({
+                    "running": False, "phase": "已完成", "done_years": len(years), "percent": 100,
+                    "message": f"拉取完成！共扫描 {len(years)} 个年份，更新 {upserted_total} 条电影记录并同步 Emby 标记。",
+                    "finished_at": datetime.now().isoformat(timespec="seconds"),
+                })
+                self._append_plugin_log("电影片库", self._catalog_sync_state["message"])
+        except Exception as err:
+            self._catalog_sync_state.update({
+                "running": False, "phase": "异常中断", "error": f"{type(err).__name__}: {err}",
+                "message": f"拉取中断：{type(err).__name__}: {err}",
+                "finished_at": datetime.now().isoformat(timespec="seconds"),
+            })
+            self._append_plugin_log("电影片库", f"TMDB 片库拉取异常：{err}", "error")
+        finally:
+            self._catalog_sync_state["running"] = False
+
+    def sync_catalog_emby_job(self, force: bool = False) -> Dict[str, Any]:
+        """定时/手动将 Emby(含 YiYi) 现有电影同步到本地 TMDB 库，新增标 1，已删除标 0。"""
+        snapshot = self._library_snapshot_for_scan(force=force)
+        if not snapshot or not snapshot.get("tmdb_ids"):
+            return {"success": False, "message": "媒体库索引暂不可用"}
+        res = self._get_catalog_db().sync_emby_ids(snapshot["tmdb_ids"])
+        return {"success": True, **res}
+
+    def sync_catalog_daily_job(self) -> None:
+        """每日增量拉取近 45 天新上映及近期热门电影写入本地 SQLite 库。"""
+        try:
+            db = self._get_catalog_db()
+            today = datetime.now().date()
+            date_gte = (today - timedelta(days=45)).isoformat()
+            date_lte = today.isoformat()
+            upserted = 0
+            for page in range(1, 11):
+                items, total_pages = self._tmdb_discover_page(
+                    page=page, date_gte=date_gte, date_lte=date_lte, sort_by="popularity.desc"
+                )
+                if items:
+                    upserted += db.upsert_movies(items)
+                if page >= total_pages or not items:
+                    break
+                time.sleep(0.2)
+            db.set_meta("last_daily_sync_at", datetime.now().isoformat(timespec="seconds"))
+            self.sync_catalog_emby_job(force=True)
+            self._append_plugin_log("电影片库", f"每日增量同步完成，更新 {upserted} 部新片并刷新 Emby 标记")
+        except Exception as err:
+            logger.warning(f"电影片库每日增量同步失败：{err}")
+
+    def _api_catalog_query(self, payload: dict) -> dict:
+        db = self._get_catalog_db()
+        res = db.query_movies(
+            year=payload.get("year") or None,
+            year_from=payload.get("year_from") or None,
+            year_to=payload.get("year_to") or None,
+            country=str(payload.get("country") or ""),
+            genre=str(payload.get("genre") or ""),
+            min_score=payload.get("min_score") if payload.get("min_score") not in (None, "") else None,
+            min_votes=payload.get("min_votes") if payload.get("min_votes") not in (None, "") else None,
+            emby_filter=str(payload.get("emby_filter") or "all"),
+            search=str(payload.get("search") or ""),
+            sort_by=str(payload.get("sort_by") or "score_desc"),
+            page=int(payload.get("page") or 1),
+            page_size=int(payload.get("page_size") or 60),
+        )
+        return {
+            "success": True,
+            "data": {
+                **res,
+                "stats": db.get_stats(),
+                "sync_state": dict(self._catalog_sync_state),
+                "countries": [{"title": "全部国家/地区", "value": "ALL"}]
+                + [{"title": f"{label} ({code})", "value": code} for code, label in COUNTRY_LABELS.items()],
+                "genres": [{"title": "全部类型", "value": "all"}]
+                + [{"title": name, "value": name} for name in sorted(set(TMDB_GENRE_MAP.values()))],
+            },
+        }
+
+    def _api_catalog_sync_start(self, payload: dict) -> dict:
+        with self._catalog_sync_lock:
+            if self._catalog_sync_state.get("running"):
+                return {"success": False, "message": "已有拉取任务正在运行，请等待完成或先取消"}
+            def _opt_float(v):
+                if v in (None, "", "null"):
+                    return None
+                f = float(v)
+                return f if f > 0 else None
+            def _opt_int(v):
+                if v in (None, "", "null"):
+                    return None
+                n = int(v)
+                return n if n > 0 else None
+            min_score = _opt_float(payload.get("min_score"))
+            min_votes = _opt_int(payload.get("min_votes"))
+            start_year = _opt_int(payload.get("start_year"))
+            end_year = _opt_int(payload.get("end_year"))
+            self._catalog_cancel_event.clear()
+            self._catalog_sync_state = {
+                "running": True, "phase": "正在启动", "current_year": 0, "done_years": 0, "total_years": 0,
+                "fetched": 0, "upserted": 0, "percent": 0, "message": "任务已启动，正在连接 TMDB...",
+                "error": "", "started_at": datetime.now().isoformat(timespec="seconds"), "finished_at": "",
+                "cancel_requested": False,
+                "params": {"min_score": min_score, "min_votes": min_votes, "start_year": start_year, "end_year": end_year},
+            }
+            threading.Thread(
+                target=self._run_catalog_sync_worker,
+                args=(min_score, min_votes, start_year, end_year),
+                daemon=True,
+                name="SmartMoviePushCatalogSync",
+            ).start()
+        return {"success": True, "message": "已启动本地 TMDB 片库拉取任务", "data": dict(self._catalog_sync_state)}
+
+    def _api_catalog_sync_cancel(self) -> dict:
+        if not self._catalog_sync_state.get("running"):
+            return {"success": True, "message": "当前没有运行中的拉取任务", "data": dict(self._catalog_sync_state)}
+        self._catalog_cancel_event.set()
+        self._catalog_sync_state["cancel_requested"] = True
+        self._catalog_sync_state["message"] = "正在安全停止拉取任务（已入库数据会保留）..."
+        return {"success": True, "message": "已发送取消信号，将在当前页结束后停止", "data": dict(self._catalog_sync_state)}
+
+    def _api_catalog_sync_status(self) -> dict:
+        return {
+            "success": True,
+            "data": {
+                "stats": self._get_catalog_db().get_stats(),
+                "sync_state": dict(self._catalog_sync_state),
+            },
+        }
+
+    def _api_catalog_sync_emby(self) -> dict:
+        res = self.sync_catalog_emby_job(force=True)
+        if not res.get("success"):
+            return res
+        return {
+            "success": True,
+            "message": f"媒体库实时同步完成：库内共 {res['total_emby']} 部，新标记已入库 {res['marked_in']} 部，移除已删标记 {res['marked_out']} 部",
+            "data": {"stats": self._get_catalog_db().get_stats(), **res},
+        }
+
+    def _api_catalog_backup(self) -> dict:
+        try:
+            backup_dir = Path(settings.CONFIG_PATH) / "backups"
+            info = self._get_catalog_db().backup_database(backup_dir, keep=5)
+            return {
+                "success": True,
+                "message": f"备份成功：{info['path']}（{info['size_mb']} MB，保留最近 5 份）",
+                "data": {"backup": info, "stats": self._get_catalog_db().get_stats()},
+            }
+        except Exception as err:
+            return {"success": False, "message": f"备份失败：{err}"}
+
+    def _api_catalog_queue_movies(self, payload: dict) -> dict:
+        if not self._enabled:
+            return {"success": False, "message": "插件未启用，请先开启插件状态"}
+        raw_ids = payload.get("tmdb_ids") or []
+        ids = [int(str(x)) for x in raw_ids if str(x).isdigit()]
+        if not ids:
+            return {"success": False, "message": "请先勾选至少一部电影"}
+        db = self._get_catalog_db()
+        library = self._library_snapshot_for_scan()
+        lib_ids = library["tmdb_ids"] if library else set()
+        plugin_ids = {str(r.get("tmdb_id") or "") for r in self._load_stats_history() if r.get("status") != "identity_conflict"}
+        try:
+            active_ids = self._mp_active_movie_ids(DownloadChain().downloading() or [])
+        except Exception:
+            active_ids = set()
+        with self._queue_lock:
+            queue = self._load_download_queue()
+            queued_ids = {str(e.get("tmdb_id")) for e in queue}
+            new_entries = []
+            skipped = 0
+            for tid in ids:
+                tid_s = str(tid)
+                if tid_s in lib_ids or tid_s in plugin_ids or tid_s in active_ids or tid_s in queued_ids:
+                    skipped += 1
+                    continue
+                qres = db.query_movies(search=tid_s, page=1, page_size=5)
+                row = next((r for r in qres["items"] if int(r["tmdb_id"]) == tid), None)
+                if not row:
+                    skipped += 1
+                    continue
+                title = row.get("title") or row.get("original_title") or tid_s
+                year = row.get("year") or ""
+                display = f"{title} ({year})" if year else title
+                new_entries.append({
+                    "key": hashlib.sha1(f"{tid_s}|{datetime.now().isoformat()}".encode()).hexdigest()[:12],
+                    "tmdb_id": tid,
+                    "title": display,
+                    "source": "annual",
+                    "torrent_identity": "",
+                    "channel": None,
+                    "userid": None,
+                    "created_at": datetime.now().isoformat(timespec="seconds"),
+                    "attempts": 0,
+                })
+                queued_ids.add(tid_s)
+            if new_entries:
+                ordered = (
+                    [e for e in queue if e.get("source") == "annual"]
+                    + new_entries
+                    + [e for e in queue if e.get("source") != "annual"]
+                )
+                self.save_data(self._download_queue_key, ordered[:2000])
+        return {
+            "success": True,
+            "message": f"已加入候选队列 {len(new_entries)} 部，跳过已有/重复 {skipped} 部",
+            "data": {"queued": len(new_entries), "skipped": skipped},
+        }
+
+    def _api_catalog_suppress_movie(self, payload: dict) -> dict:
+        tid = str(payload.get("tmdb_id") or "").strip()
+        title = str(payload.get("title") or tid).strip()
+        if not tid.isdigit():
+            return {"success": False, "message": "无效的 TMDB ID"}
+        suppressed = self._load_suppressed()
+        suppressed[tid] = {"tmdb_id": int(tid), "title": title, "created_at": datetime.now().isoformat(timespec="seconds")}
+        self.save_data(self._suppressed_key, suppressed)
+        self._get_catalog_db().update_pt_status(tid, "suppressed")
+        return {"success": True, "message": f"已将《{title}》加入不再推送列表"}
 
     def _api_toggle_auto_push(self) -> dict:
         self._auto_push = not self._auto_push
@@ -1627,6 +2070,7 @@ class SmartMoviePush(_PluginBase):
         return {
             "summary": {
                 "plugin_version": self.plugin_version,
+                "tmdb_image_domain": str(getattr(settings, "TMDB_IMAGE_DOMAIN", "image.tmdb.org") or "image.tmdb.org").strip(),
                 "enabled": self._enabled,
                 "auto_push": self._auto_push,
                 "auto_download": self._auto_download,
@@ -2277,6 +2721,22 @@ class SmartMoviePush(_PluginBase):
             return self._api_check_update()
         elif action == "upgrade_plugin":
             return self._api_upgrade_plugin()
+        elif action == "catalog_query":
+            return self._api_catalog_query(payload)
+        elif action == "catalog_sync_start":
+            return self._api_catalog_sync_start(payload)
+        elif action == "catalog_sync_cancel":
+            return self._api_catalog_sync_cancel()
+        elif action == "catalog_sync_status":
+            return self._api_catalog_sync_status()
+        elif action == "catalog_sync_emby":
+            return self._api_catalog_sync_emby()
+        elif action == "catalog_backup":
+            return self._api_catalog_backup()
+        elif action == "catalog_queue_movies":
+            return self._api_catalog_queue_movies(payload)
+        elif action == "catalog_suppress_movie":
+            return self._api_catalog_suppress_movie(payload)
         elif action == "telegram_test":
             if not self._telegram_enabled:
                 return {"success": False, "message": "Telegram 通知开关已关闭，请先开启后再发送测试消息"}
@@ -2747,20 +3207,28 @@ class SmartMoviePush(_PluginBase):
             if purpose == "annual":
                 annual_attempts.append(stamp)
                 self.save_data(self._pt_annual_request_log_key, annual_attempts)
-            try:
-                response = RequestUtils(
-                    headers={"Content-Type": "application/json",
-                             "User-Agent": str(spider._ua or "MoviePilot"),
-                             "x-api-key": spider._apikey},
-                    proxies=spider._proxy, referer=f"{spider._domain}browse",
-                    timeout=spider._timeout,
-                ).post_res(url=spider._searchurl,
-                           json=spider._MTorrentSpider__get_params(keyword, MediaType.MOVIE, 0))
-            except Exception as err:
-                self._pause_transient_pt_search()
-                raise PTSearchUnavailable(f"馒头接口连接异常：{type(err).__name__}，未缓存为无资源") from err
+            response = None
+            last_err = None
+            for attempt in range(2):
+                try:
+                    response = RequestUtils(
+                        headers={"Content-Type": "application/json",
+                                 "User-Agent": str(spider._ua or "MoviePilot"),
+                                 "x-api-key": spider._apikey},
+                        proxies=spider._proxy, referer=f"{spider._domain}browse",
+                        timeout=spider._timeout,
+                    ).post_res(url=spider._searchurl,
+                               json=spider._MTorrentSpider__get_params(keyword, MediaType.MOVIE, 0))
+                    if response is not None:
+                        break
+                except Exception as err:
+                    last_err = err
+                if attempt == 0:
+                    time.sleep(3)
             if response is None:
                 self._pause_transient_pt_search()
+                if last_err is not None:
+                    raise PTSearchUnavailable(f"馒头接口连接异常：{type(last_err).__name__}，未缓存为无资源") from last_err
                 raise PTSearchUnavailable("馒头接口连接失败，未缓存为无资源")
             if response.status_code != 200:
                 if response.status_code == 429:
@@ -3523,8 +3991,11 @@ class SmartMoviePush(_PluginBase):
         return movies
 
     def _candidate_buckets(self, scan_history: Optional[dict] = None, exclude_ids: Optional[set] = None) -> Dict[str, List[MediaInfo]]:
-        chain = TmdbChain()
         today = datetime.now().date()
+        local_buckets = self._candidate_buckets_from_catalog(today, scan_history=scan_history, exclude_ids=exclude_ids)
+        if local_buckets is not None:
+            return local_buckets
+        chain = TmdbChain()
         new_floor = today - timedelta(days=365)
         recent_floor = today - timedelta(days=365 * 5)
         cursor_value = self.get_data(self._candidate_cursor_key)
@@ -5568,6 +6039,11 @@ class SmartMoviePush(_PluginBase):
             self._report_error("Emby", "Emby 返回空电影目录；随机和年度补位暂停，请检查服务器地址与权限")
             return None
         self._remember_library_snapshot(indexes, list(names))
+        try:
+            if self._library_snapshot and self._library_snapshot.get('tmdb_ids'):
+                self._get_catalog_db().sync_emby_ids(self._library_snapshot['tmdb_ids'])
+        except Exception as err:
+            logger.debug(f'同步本地电影库 Emby 标记跳过：{err}')
         with self._library_snapshot_lock:
             return self._library_snapshot if self._library_snapshot_time and time.monotonic() - self._library_snapshot_time < 600 else None
 

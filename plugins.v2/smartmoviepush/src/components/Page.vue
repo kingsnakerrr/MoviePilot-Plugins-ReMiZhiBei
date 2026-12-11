@@ -488,6 +488,267 @@ async function runAction(action, extra = {}) {
   }
 }
 
+const catalogBusy = ref(false)
+const catalogItems = ref([])
+const catalogTotal = ref(0)
+const catalogPage = ref(1)
+const catalogPageSize = ref(60)
+const catalogStats = ref({ total: 0, in_emby: 0, not_in_emby: 0, no_resource: 0, db_size_mb: 0 })
+const catalogSync = ref({ running: false, phase: '', percent: 0, message: '', upserted: 0, done_years: 0, total_years: 0 })
+const catalogCountries = ref([{ title: '全部国家/地区', value: 'ALL' }])
+const catalogGenres = ref([{ title: '全部类型', value: 'all' }])
+const catalogSelected = ref([])
+const catalogDetail = ref(null)
+const catalogSyncForm = ref({ min_score: 6, min_votes: 20, start_year: '', end_year: '' })
+const catalogFilter = ref({
+  year: '',
+  country: 'ALL',
+  genre: 'all',
+  min_score: '',
+  emby_filter: 'all',
+  sort_by: 'score_desc',
+  search: '',
+})
+const catalogSortOptions = [
+  { title: '评分从高到低', value: 'score_desc' },
+  { title: '年份从新到旧', value: 'year_desc' },
+  { title: '年份从旧到新', value: 'year_asc' },
+  { title: '国家 + 评分', value: 'country_score' },
+  { title: '评价人数从多到少', value: 'votes_desc' },
+  { title: '热度从高到低', value: 'pop_desc' },
+  { title: '随机排序', value: 'random' },
+]
+const catalogEmbyOptions = [
+  { title: '全部状态', value: 'all' },
+  { title: '仅看未入库', value: 'not_in_emby' },
+  { title: '仅看已入库', value: 'in_emby' },
+  { title: '仅看无资源', value: 'no_resource' },
+]
+let catalogSyncTimer = 0
+let catalogSearchTimer = 0
+
+function catalogPosterUrl(path) {
+  if (!path) return ''
+  const domain = summary.value?.tmdb_image_domain || 'image.tmdb.org'
+  return `https://${domain}/t/p/w342${path}`
+}
+
+async function loadCatalog(resetPage = false) {
+  if (!accessToken.value) return
+  if (resetPage) catalogPage.value = 1
+  catalogBusy.value = true
+  try {
+    const response = await props.api.post('plugin/SmartMoviePush/ui_action', {
+      action: 'catalog_query',
+      access_token: accessToken.value,
+      year: catalogFilter.value.year ? Number(catalogFilter.value.year) : null,
+      country: catalogFilter.value.country || 'ALL',
+      genre: catalogFilter.value.genre || 'all',
+      min_score: catalogFilter.value.min_score !== '' && catalogFilter.value.min_score !== null ? Number(catalogFilter.value.min_score) : null,
+      emby_filter: catalogFilter.value.emby_filter || 'all',
+      sort_by: catalogFilter.value.sort_by || 'score_desc',
+      search: catalogFilter.value.search || '',
+      page: catalogPage.value,
+      page_size: catalogPageSize.value,
+    })
+    const body = envelope(response)
+    if (body?.success === false) {
+      error.value = body.message || '加载电影片库失败'
+      return
+    }
+    const d = body?.data || unwrap(response) || {}
+    catalogItems.value = d.items || []
+    catalogTotal.value = Number(d.total || 0)
+    if (d.stats) catalogStats.value = d.stats
+    if (d.sync_state) catalogSync.value = d.sync_state
+    if (d.countries?.length) catalogCountries.value = d.countries
+    if (d.genres?.length) catalogGenres.value = d.genres
+    if (catalogSync.value.running) ensureCatalogPoll()
+  } catch (err) {
+    error.value = err?.message || '加载电影片库失败'
+  } finally {
+    catalogBusy.value = false
+  }
+}
+
+function ensureCatalogPoll() {
+  if (catalogSyncTimer) return
+  catalogSyncTimer = window.setInterval(async () => {
+    if (!accessToken.value || activePage.value !== 'annual') {
+      window.clearInterval(catalogSyncTimer)
+      catalogSyncTimer = 0
+      return
+    }
+    try {
+      const response = await props.api.post('plugin/SmartMoviePush/ui_action', {
+        action: 'catalog_sync_status',
+        access_token: accessToken.value,
+      })
+      const d = envelope(response)?.data || {}
+      if (d.stats) catalogStats.value = d.stats
+      if (d.sync_state) catalogSync.value = d.sync_state
+      if (!catalogSync.value.running) {
+        window.clearInterval(catalogSyncTimer)
+        catalogSyncTimer = 0
+        await loadCatalog(false)
+      }
+    } catch {}
+  }, 3000)
+}
+
+async function startCatalogSync() {
+  loading.value = true
+  error.value = ''
+  try {
+    const response = await props.api.post('plugin/SmartMoviePush/ui_action', {
+      action: 'catalog_sync_start',
+      access_token: accessToken.value,
+      min_score: catalogSyncForm.value.min_score,
+      min_votes: catalogSyncForm.value.min_votes,
+      start_year: catalogSyncForm.value.start_year,
+      end_year: catalogSyncForm.value.end_year,
+    })
+    const body = envelope(response)
+    if (body?.success === false) {
+      error.value = body.message || '启动拉取失败'
+      return
+    }
+    if (body?.data) catalogSync.value = body.data
+    message.value = body?.message || '已启动片库拉取任务'
+    ensureCatalogPoll()
+  } catch (err) {
+    error.value = err?.message || '启动拉取失败'
+  } finally {
+    loading.value = false
+  }
+}
+
+async function cancelCatalogSync() {
+  loading.value = true
+  try {
+    const response = await props.api.post('plugin/SmartMoviePush/ui_action', {
+      action: 'catalog_sync_cancel',
+      access_token: accessToken.value,
+    })
+    const body = envelope(response)
+    if (body?.data) catalogSync.value = body.data
+    message.value = body?.message || '已请求取消拉取任务'
+  } finally {
+    loading.value = false
+  }
+}
+
+async function syncCatalogEmby() {
+  loading.value = true
+  error.value = ''
+  try {
+    const response = await props.api.post('plugin/SmartMoviePush/ui_action', {
+      action: 'catalog_sync_emby',
+      access_token: accessToken.value,
+    })
+    const body = envelope(response)
+    if (body?.success === false) {
+      error.value = body.message || '核对媒体库失败'
+      return
+    }
+    message.value = body?.message || '媒体库同步完成'
+    await loadCatalog(false)
+  } finally {
+    loading.value = false
+  }
+}
+
+async function backupCatalogDb() {
+  loading.value = true
+  error.value = ''
+  try {
+    const response = await props.api.post('plugin/SmartMoviePush/ui_action', {
+      action: 'catalog_backup',
+      access_token: accessToken.value,
+    })
+    const body = envelope(response)
+    if (body?.success === false) {
+      error.value = body.message || '备份失败'
+      return
+    }
+    if (body?.data?.stats) catalogStats.value = body.data.stats
+    message.value = body?.message || '数据库备份成功'
+  } finally {
+    loading.value = false
+  }
+}
+
+function toggleCatalogSelect(item) {
+  if (item.in_emby) return
+  const id = Number(item.tmdb_id)
+  const idx = catalogSelected.value.indexOf(id)
+  if (idx >= 0) catalogSelected.value.splice(idx, 1)
+  else catalogSelected.value.push(id)
+}
+
+function selectCatalogPageUnowned() {
+  const ids = catalogItems.value.filter(i => !i.in_emby).map(i => Number(i.tmdb_id))
+  catalogSelected.value = Array.from(new Set([...catalogSelected.value, ...ids]))
+}
+
+async function queueCatalogMovies(ids) {
+  if (!ids?.length) return
+  loading.value = true
+  error.value = ''
+  try {
+    const response = await props.api.post('plugin/SmartMoviePush/ui_action', {
+      action: 'catalog_queue_movies',
+      access_token: accessToken.value,
+      tmdb_ids: ids,
+    })
+    const body = envelope(response)
+    if (body?.success === false) {
+      error.value = body.message || '加入下载队列失败'
+      return
+    }
+    message.value = body?.message || '已加入下载队列'
+    catalogSelected.value = catalogSelected.value.filter(id => !ids.includes(id))
+    await loadStatus(true)
+  } finally {
+    loading.value = false
+  }
+}
+
+async function suppressCatalogMovie(item) {
+  loading.value = true
+  try {
+    const response = await props.api.post('plugin/SmartMoviePush/ui_action', {
+      action: 'catalog_suppress_movie',
+      access_token: accessToken.value,
+      tmdb_id: item.tmdb_id,
+      title: item.title || item.original_title,
+    })
+    const body = envelope(response)
+    message.value = body?.message || '已加入不再推送'
+    dialog.value = ''
+    await loadCatalog(false)
+    await loadStatus(true)
+  } finally {
+    loading.value = false
+  }
+}
+
+function openCatalogDetail(item) {
+  catalogDetail.value = item
+  dialog.value = 'catalog_detail'
+}
+
+function onCatalogSearchInput() {
+  window.clearTimeout(catalogSearchTimer)
+  catalogSearchTimer = window.setTimeout(() => loadCatalog(true), 350)
+}
+
+watch(activePage, val => {
+  if (val === 'annual' && accessReady.value) {
+    loadCatalog(false)
+  }
+})
+
 const upgradeBusy = ref(false)
 const upgradeInstalling = ref(false)
 const upgradeInfo = ref(null)
@@ -703,6 +964,8 @@ watch(message, value => {
 })
 watch(error, value => {
   window.clearTimeout(errorTimer)
+  window.clearInterval(catalogSyncTimer)
+  window.clearTimeout(catalogSearchTimer)
   if (value) errorTimer = window.setTimeout(() => { error.value = '' }, 3000)
 })
 function lockLocally() {
@@ -817,10 +1080,10 @@ onUnmounted(() => {
     <div class="page-switcher mb-4">
       <div class="page-switcher-tabs" role="tablist" aria-label="插件页面">
         <VBtn :variant="activePage === 'random' ? 'flat' : 'text'" :color="activePage === 'random' ? 'primary' : undefined" role="tab" :aria-selected="activePage === 'random'" @click="switchPage('random')">随机下载</VBtn>
-        <VBtn :variant="activePage === 'annual' ? 'flat' : 'text'" :color="activePage === 'annual' ? 'primary' : undefined" role="tab" :aria-selected="activePage === 'annual'" @click="switchPage('annual')">按年下载</VBtn>
+        <VBtn :variant="activePage === 'annual' ? 'flat' : 'text'" :color="activePage === 'annual' ? 'primary' : undefined" role="tab" :aria-selected="activePage === 'annual'" @click="switchPage('annual')">电影片库</VBtn>
         <VBtn :variant="activePage === 'telegram' ? 'flat' : 'text'" :color="activePage === 'telegram' ? 'primary' : undefined" role="tab" :aria-selected="activePage === 'telegram'" @click="switchPage('telegram')">Telegram 设置</VBtn>
       </div>
-      <VChip size="small" variant="tonal" color="primary" class="page-version page-version-clickable" title="点击检查并升级到 GitHub 最新版" @click="openUpgradeDialog">v{{ summary.plugin_version || '0.9.119' }}</VChip>
+      <VChip size="small" variant="tonal" color="primary" class="page-version page-version-clickable" title="点击检查并升级到 GitHub 最新版" @click="openUpgradeDialog">v{{ summary.plugin_version || '1.0.0' }}</VChip>
     </div>
     <div v-if="activePage === 'random'" class="page-panel" role="tabpanel">
     <div class="status-grid mb-3">
@@ -952,19 +1215,82 @@ onUnmounted(() => {
         <VAlert v-if="latestAnnualLog" class="mt-3" :type="latestAnnualLog.level === 'error' ? 'error' : latestAnnualLog.level === 'warning' ? 'warning' : 'info'" variant="tonal" density="compact">{{ latestAnnualLog.category }}：{{ logPreview(latestAnnualLog.message) }} · {{ formatLogTime(latestAnnualLog.created_at) }}</VAlert>
         <VAlert v-if="Number(summary.site_cooldown_until) * 1000 > Date.now()" class="mt-3" type="warning" variant="tonal" density="compact">PT 站点限流中，暂停搜索至 {{ formatRunTime(Number(summary.site_cooldown_until) * 1000) }}；候选保留，冷却后自动继续。</VAlert>
       </div>
-      <div class="d-flex flex-wrap align-center ga-3 mt-3 mb-2">
-        <VCombobox v-model="archiveYear" :items="archiveYearOptions" label="选择或输入年份" type="number" density="compact" hide-details class="monthly-year-select">
-          <template #item="{ props: listProps, item }">
-            <VListItem v-bind="listProps">
-              <template #append><span class="year-option-badge" :class="`text-${yearScanBadge(item.raw).color}`">{{ yearScanBadge(item.raw).text }}</span></template>
-            </VListItem>
-          </template>
-        </VCombobox>
-        <VBtn color="primary" variant="tonal" size="large" :disabled="Number(archiveYear) < 1900 || Number(archiveYear) > new Date().getFullYear()" @click="openMonthlyArchive(annualEntry)">{{ annualEntry.latest || annualEntry.tasks.length ? '查看年度名单' : '扫描这一年' }}</VBtn>
+      <div class="monthly-task-row pa-3 mb-3">
+        <div class="d-flex flex-wrap align-center justify-space-between ga-2 mb-2">
+          <div class="d-flex flex-wrap align-center ga-2">
+            <span class="text-subtitle-2 font-weight-bold">本地 TMDB 电影库</span>
+            <VChip size="x-small" variant="tonal" color="primary">总收录 {{ catalogStats.total || 0 }} 部</VChip>
+            <VChip size="x-small" variant="tonal" color="success">已入库 {{ catalogStats.in_emby || 0 }} 部</VChip>
+            <VChip size="x-small" variant="tonal" color="warning">未入库 {{ catalogStats.not_in_emby || 0 }} 部</VChip>
+            <VChip size="x-small" variant="tonal" color="secondary">{{ catalogStats.db_size_mb || 0 }} MB</VChip>
+          </div>
+          <div class="d-flex flex-wrap ga-2">
+            <VBtn size="small" variant="tonal" color="success" :loading="loading" @click="syncCatalogEmby">立即核对媒体库</VBtn>
+            <VBtn size="small" variant="tonal" color="info" :loading="loading" @click="backupCatalogDb">备份数据库</VBtn>
+          </div>
+        </div>
+        <div class="d-flex flex-wrap align-center ga-2">
+          <VTextField v-model="catalogSyncForm.min_score" label="拉取最低评分(留空不限)" type="number" step="0.1" density="compact" hide-details style="max-width: 175px" :disabled="catalogSync.running" />
+          <VTextField v-model="catalogSyncForm.min_votes" label="最低评价人数(留空不限)" type="number" density="compact" hide-details style="max-width: 175px" :disabled="catalogSync.running" />
+          <VTextField v-model="catalogSyncForm.start_year" label="起始年份(留空全部)" type="number" density="compact" hide-details style="max-width: 160px" :disabled="catalogSync.running" />
+          <VTextField v-model="catalogSyncForm.end_year" label="结束年份(留空今年)" type="number" density="compact" hide-details style="max-width: 160px" :disabled="catalogSync.running" />
+          <VBtn v-if="!catalogSync.running" size="small" color="primary" variant="flat" :loading="loading" @click="startCatalogSync">开始拉取入库</VBtn>
+          <VBtn v-else size="small" color="error" variant="flat" :loading="loading" @click="cancelCatalogSync">取消拉取任务</VBtn>
+        </div>
+        <div v-if="catalogSync.running || catalogSync.message" class="mt-2">
+          <VProgressLinear v-if="catalogSync.running" :model-value="catalogSync.percent || 0" color="primary" height="6" rounded class="mb-1" />
+          <div class="text-caption text-medium-emphasis">
+            {{ catalogSync.phase ? `[${catalogSync.phase}] ` : '' }}{{ catalogSync.message }}
+            <span v-if="catalogStats.last_emby_sync_at"> · 最近媒体库核对：{{ catalogStats.last_emby_sync_at }}</span>
+          </div>
+        </div>
       </div>
-      <VAlert v-if="annualEntry.scanTask" type="info" variant="tonal" density="compact" class="mt-3">{{ annualEntry.scanTask.scan_progress || '全年扫描中' }}</VAlert>
-      <VAlert v-if="annualEntry.failedTask" type="error" variant="tonal" density="compact" class="mt-3">{{ annualEntry.failedTask.scan_error || '扫描中断，请查看年度日志后重试' }}</VAlert>
-      <VAlert v-if="annualEntry.latest" type="info" variant="tonal" density="compact" class="mt-3">年度片单缓存：{{ archiveYear }} 年已保存 {{ annualEntry.movies }} 部电影，已扫描 {{ annualEntry.scans }} 次。这里是名单数量，不是已推送数量；重新打开可直接读取。<span v-if="annualEntry.latest.scanned_at"> · 最近扫描 {{ formatRunTime(annualEntry.latest.scanned_at) }}</span></VAlert>
+
+      <div class="d-flex flex-wrap align-center ga-2 mb-3">
+        <VTextField v-model="catalogFilter.year" label="年份(留空全部)" type="number" density="compact" hide-details style="max-width: 130px" @update:model-value="loadCatalog(true)" />
+        <VSelect v-model="catalogFilter.country" :items="catalogCountries" item-title="title" item-value="value" label="国家/地区" density="compact" hide-details style="min-width: 145px; max-width: 170px" @update:model-value="loadCatalog(true)" />
+        <VSelect v-model="catalogFilter.genre" :items="catalogGenres" item-title="title" item-value="value" label="类型" density="compact" hide-details style="min-width: 125px; max-width: 150px" @update:model-value="loadCatalog(true)" />
+        <VSelect v-model="catalogFilter.emby_filter" :items="catalogEmbyOptions" item-title="title" item-value="value" label="入库状态" density="compact" hide-details style="min-width: 130px; max-width: 150px" @update:model-value="loadCatalog(true)" />
+        <VTextField v-model="catalogFilter.min_score" label="最低评分" type="number" step="0.1" density="compact" hide-details style="max-width: 105px" @update:model-value="loadCatalog(true)" />
+        <VSelect v-model="catalogFilter.sort_by" :items="catalogSortOptions" item-title="title" item-value="value" label="排序" density="compact" hide-details style="min-width: 145px; max-width: 170px" @update:model-value="loadCatalog(true)" />
+        <VTextField v-model="catalogFilter.search" label="搜索片名 / TMDB ID" prepend-inner-icon="mdi-magnify" clearable density="compact" hide-details style="min-width: 180px" @update:model-value="onCatalogSearchInput" />
+      </div>
+
+      <div class="d-flex flex-wrap align-center justify-space-between ga-2 mb-3">
+        <div class="d-flex flex-wrap align-center ga-2">
+          <VBtn size="small" variant="tonal" :disabled="!catalogItems.some(i => !i.in_emby)" @click="selectCatalogPageUnowned">全选本页未入库</VBtn>
+          <VBtn size="small" variant="text" :disabled="!catalogSelected.length" @click="catalogSelected = []">清空选择</VBtn>
+          <VBtn size="small" color="success" variant="flat" :disabled="!catalogSelected.length || !controlForm.enabled" :loading="loading" @click="queueCatalogMovies(catalogSelected)">加入下载队列（{{ catalogSelected.length }} 部）</VBtn>
+        </div>
+        <div class="text-caption text-medium-emphasis">共匹配 {{ catalogTotal }} 部 · 第 {{ catalogPage }} / {{ Math.max(1, Math.ceil(catalogTotal / catalogPageSize)) }} 页</div>
+      </div>
+
+      <div v-if="!catalogItems.length" class="text-center text-medium-emphasis pa-8">
+        {{ catalogStats.total ? '当前筛选条件下暂无电影' : '本地电影库尚未初始化，请点击上方「开始拉取入库」构建本地片库（数据持久化在 /config，升级不丢失）' }}
+      </div>
+      <div v-else class="catalog-poster-grid">
+        <div v-for="item in catalogItems" :key="item.tmdb_id" class="catalog-poster-card" :class="{ 'catalog-poster-selected': catalogSelected.includes(Number(item.tmdb_id)) }">
+          <div class="catalog-poster-wrap" @click="openCatalogDetail(item)">
+            <img v-if="item.poster_path" :src="catalogPosterUrl(item.poster_path)" :alt="item.title" loading="lazy" class="catalog-poster-img" />
+            <div v-else class="catalog-poster-empty"><VIcon icon="mdi-movie-open" size="32" /></div>
+            <span class="catalog-score-badge">★ {{ Number(item.vote_average || 0).toFixed(1) }}</span>
+            <span v-if="item.in_emby" class="catalog-emby-dot" title="已在媒体库入库">✓</span>
+            <button v-else type="button" class="catalog-select-dot" :class="{ active: catalogSelected.includes(Number(item.tmdb_id)) }" :title="catalogSelected.includes(Number(item.tmdb_id)) ? '取消勾选' : '勾选加入下载'" @click.stop="toggleCatalogSelect(item)">
+              <span v-if="catalogSelected.includes(Number(item.tmdb_id))">✓</span>
+            </button>
+          </div>
+          <div class="catalog-poster-meta" @click="openCatalogDetail(item)">
+            <div class="catalog-poster-title" :title="item.title || item.original_title">{{ item.title || item.original_title }}</div>
+            <div class="catalog-poster-sub">{{ item.year || '未知' }}<span v-if="item.origin_country"> · {{ item.origin_country }}</span></div>
+          </div>
+        </div>
+      </div>
+
+      <div v-if="catalogTotal > catalogPageSize" class="d-flex align-center justify-end ga-2 mt-3">
+        <VBtn size="small" variant="tonal" :disabled="catalogBusy || catalogPage <= 1" @click="catalogPage--; loadCatalog(false)">上一页</VBtn>
+        <span class="text-caption">第 {{ catalogPage }} / {{ Math.max(1, Math.ceil(catalogTotal / catalogPageSize)) }} 页</span>
+        <VBtn size="small" variant="tonal" :disabled="catalogBusy || catalogPage * catalogPageSize >= catalogTotal" @click="catalogPage++; loadCatalog(false)">下一页</VBtn>
+      </div>
     </VCard>
     </div>
 
@@ -1154,6 +1480,30 @@ onUnmounted(() => {
           </VDataTable>
         </VCardText>
       </VCard>
+            <VCard v-else-if="dialog === 'catalog_detail' && catalogDetail" :title="`${catalogDetail.title || catalogDetail.original_title} (${catalogDetail.year || ''})`">
+        <VDialogCloseBtn @click="dialog = ''" />
+        <VCardText>
+          <div class="d-flex flex-wrap ga-4">
+            <img v-if="catalogDetail.poster_path" :src="catalogPosterUrl(catalogDetail.poster_path)" style="width: 150px; border-radius: 8px; object-fit: cover;" />
+            <div class="flex-1 min-w-0">
+              <div class="d-flex flex-wrap align-center ga-2 mb-2">
+                <VChip size="small" color="warning" variant="tonal">★ {{ Number(catalogDetail.vote_average || 0).toFixed(1) }}（{{ catalogDetail.vote_count || 0 }} 人）</VChip>
+                <VChip v-if="catalogDetail.in_emby" size="small" color="success" variant="flat">✓ 已在媒体库入库</VChip>
+                <VChip v-else size="small" color="secondary" variant="tonal">未入库</VChip>
+                <VChip v-if="catalogDetail.origin_country" size="small" variant="tonal">{{ catalogDetail.origin_country }}</VChip>
+                <VChip v-if="catalogDetail.genres" size="small" variant="tonal">{{ catalogDetail.genres }}</VChip>
+              </div>
+              <div v-if="catalogDetail.original_title && catalogDetail.original_title !== catalogDetail.title" class="text-caption text-medium-emphasis mb-2">原名：{{ catalogDetail.original_title }}</div>
+              <div class="text-body-2 mb-3" style="line-height: 1.6;">{{ catalogDetail.overview || '暂无简介' }}</div>
+              <div class="d-flex flex-wrap ga-2">
+                <VBtn v-if="!catalogDetail.in_emby" color="success" variant="flat" size="small" :disabled="!controlForm.enabled" :loading="loading" @click="queueCatalogMovies([Number(catalogDetail.tmdb_id)])">加入下载队列</VBtn>
+                <VBtn color="error" variant="tonal" size="small" :loading="loading" @click="suppressCatalogMovie(catalogDetail)">不再推送</VBtn>
+                <VBtn variant="tonal" size="small" :href="`https://www.themoviedb.org/movie/${catalogDetail.tmdb_id}?language=zh-CN`" target="_blank" rel="noopener noreferrer">TMDB 页面</VBtn>
+              </div>
+            </div>
+          </div>
+        </VCardText>
+      </VCard>
       <VCard v-else-if="dialog === 'upgrade'" title="检查更新 / 一键升级（GitHub）">
         <VDialogCloseBtn @click="dialog = ''" />
         <VCardText>
@@ -1266,5 +1616,19 @@ onUnmounted(() => {
 .monthly-row-votes { display: block; font-size: 11px; font-weight: 400; opacity: .65; }
 .monthly-row-status { width: max-content; max-width: 200px; justify-self: start; white-space: nowrap; }
 @media (max-width: 600px) { .page-switcher { align-items: flex-start; } .page-switcher-tabs { gap: 4px; } .page-switcher-tabs :deep(.v-btn) { min-width: 0; padding: 0 8px; font-size: 12px; } .monthly-movie-row { grid-template-columns: 28px 44px minmax(0, 1fr); gap: 8px; padding: 8px; } .monthly-row-poster { width: 44px; height: 62px; } .monthly-row-score { grid-column: 3; width: auto; } .monthly-row-status { grid-column: 3; } .monthly-row-votes { display: none; } }
+.catalog-poster-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(126px, 1fr)); gap: 10px; }
+.catalog-poster-card { border-radius: 8px; overflow: hidden; background: rgba(var(--v-theme-on-surface), .04); border: 1px solid rgba(var(--v-theme-on-surface), .10); transition: transform .15s ease, border-color .15s ease; }
+.catalog-poster-card:hover { transform: translateY(-2px); border-color: rgb(var(--v-theme-primary)); }
+.catalog-poster-selected { border-color: rgb(var(--v-theme-success)) !important; box-shadow: 0 0 0 1px rgb(var(--v-theme-success)); }
+.catalog-poster-wrap { position: relative; aspect-ratio: 2 / 3; cursor: pointer; background: rgba(var(--v-theme-on-surface), .08); overflow: hidden; }
+.catalog-poster-img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.catalog-poster-empty { width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; opacity: .5; }
+.catalog-score-badge { position: absolute; left: 6px; top: 6px; padding: 1px 6px; border-radius: 10px; font-size: 11px; font-weight: 700; color: #fff; background: rgba(0, 0, 0, .68); backdrop-filter: blur(4px); }
+.catalog-emby-dot { position: absolute; right: 6px; top: 6px; width: 22px; height: 22px; border-radius: 50%; background: #22c55e; color: #fff; font-size: 13px; font-weight: 800; display: flex; align-items: center; justify-content: center; box-shadow: 0 1px 4px rgba(0, 0, 0, .45); border: 2px solid rgba(255, 255, 255, .9); }
+.catalog-select-dot { position: absolute; right: 6px; top: 6px; width: 22px; height: 22px; border-radius: 50%; background: rgba(0, 0, 0, .52); color: #fff; font-size: 12px; font-weight: 700; display: flex; align-items: center; justify-content: center; border: 1.5px solid rgba(255, 255, 255, .75); cursor: pointer; padding: 0; }
+.catalog-select-dot.active { background: #3b82f6; border-color: #fff; }
+.catalog-poster-meta { padding: 6px 7px; cursor: pointer; }
+.catalog-poster-title { font-size: 12px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.catalog-poster-sub { font-size: 11px; opacity: .65; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 </style>
 
