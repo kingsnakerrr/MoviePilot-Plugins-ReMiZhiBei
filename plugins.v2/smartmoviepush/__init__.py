@@ -92,7 +92,7 @@ class SmartMoviePush(_PluginBase):
     plugin_name = "智能下载电影资源_惹咪之北"
     plugin_desc = "从新片、近期口碑、经典热门和随机发现中筛选影视资源并推送或自动下载。"
     plugin_icon = "Telegram_A.png"
-    plugin_version = "0.9.114"
+    plugin_version = "0.9.115"
     plugin_author = "kingsnakerrr"
     author_url = "https://github.com/kingsnakerrr"
     plugin_config_prefix = "smartmoviepush_"
@@ -2754,6 +2754,48 @@ class SmartMoviePush(_PluginBase):
         return self._search_outcome(tmdb_id, keyword_index=keyword_index,
                                     purpose=purpose).contexts
 
+    @staticmethod
+    def _compat_recognize_movie(chain: SearchChain, tmdb_id: int):
+        """兼容 MoviePilot v2 (tmdbid=...) 与 v3 (media_source=MediaSource.TMDB, media_id=...)。"""
+        try:
+            from app.schemas.types import MediaSource
+            return chain.recognize_media(
+                media_source=MediaSource.TMDB,
+                media_id=str(tmdb_id),
+                mtype=MediaType.MOVIE,
+            )
+        except (ImportError, TypeError):
+            return chain.recognize_media(tmdbid=int(tmdb_id), mtype=MediaType.MOVIE)
+
+    @staticmethod
+    def _compat_parse_search_result(chain: SearchChain, torrents, mediainfo, rule_groups=None):
+        """兼容 MoviePilot v2 (_SearchChain__parse_result) 与 v3 (_parse_result)。"""
+        parser = getattr(chain, "_parse_result", None) or getattr(chain, "_SearchChain__parse_result", None)
+        if not parser:
+            raise AttributeError("SearchChain 缺少 _parse_result / _SearchChain__parse_result")
+        return parser(torrents=torrents, mediainfo=mediainfo, rule_groups=rule_groups)
+
+    @staticmethod
+    def _compat_search_movie_by_id(tmdb_id: int, sites: list):
+        """兼容 MoviePilot v2 (tmdbid=...) 与 v3 (media_source=MediaSource.TMDB, media_id=...)。"""
+        chain = SearchChain()
+        try:
+            from app.schemas.types import MediaSource
+            return chain.search_by_id(
+                media_source=MediaSource.TMDB,
+                media_id=str(tmdb_id),
+                mtype=MediaType.MOVIE,
+                sites=sites,
+                cache_local=False,
+            ) or []
+        except (ImportError, TypeError):
+            return chain.search_by_id(
+                tmdbid=int(tmdb_id),
+                mtype=MediaType.MOVIE,
+                sites=sites,
+                cache_local=False,
+            ) or []
+
     def _search_outcome(self, tmdb_id: int, keyword_index: Optional[int] = None,
                         purpose: str = "random") -> "SearchOutcome":
         """搜索并返回分类结果，区分「站点无种子」与「被过滤规则拒绝」。
@@ -2767,7 +2809,7 @@ class SmartMoviePush(_PluginBase):
                  if sid in indexers and indexers[sid].get("parser") == "mTorrent"]
         other_sites = [sid for sid in selected_site_ids if sid not in {site["id"] for site in mteam}]
         chain = SearchChain()
-        media = chain.recognize_media(tmdbid=int(tmdb_id), mtype=MediaType.MOVIE)
+        media = self._compat_recognize_movie(chain, int(tmdb_id))
         if not media:
             raise PTSearchUnavailable(f"TMDB {tmdb_id} 媒体信息识别失败")
 
@@ -2799,8 +2841,8 @@ class SmartMoviePush(_PluginBase):
                         raw += len(torrents or [])
                         if not torrents:
                             continue
-                        parsed = chain._SearchChain__parse_result(
-                            torrents=torrents, mediainfo=media, rule_groups=rule_groups)
+                        parsed = self._compat_parse_search_result(
+                            chain, torrents=torrents, mediainfo=media, rule_groups=rule_groups)
                         matched += len(parsed or [])
                         if parsed:
                             found.extend(parsed)
@@ -2809,9 +2851,7 @@ class SmartMoviePush(_PluginBase):
                         if has_imdb and keyword == imdb_id:
                             break
             if other_sites:
-                extra = SearchChain().search_by_id(
-                    tmdbid=int(tmdb_id), mtype=MediaType.MOVIE,
-                    sites=other_sites, cache_local=False) or []
+                extra = self._compat_search_movie_by_id(int(tmdb_id), other_sites)
                 raw += len(extra)
                 matched += len(extra)
                 found.extend(extra)

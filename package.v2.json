@@ -2,12 +2,13 @@
   "SmartMoviePush": {
     "name": "智能下载电影资源_惹咪之北",
     "description": "从新片、近期口碑、经典热门和全库随机中发现并自动下载电影；随机池按年份分区轮转，失败按类型冷却而不是永久封存。",
-    "version": "0.9.114",
+    "version": "0.9.115",
     "icon": "https://raw.githubusercontent.com/jxxghp/MoviePilot-Plugins/main/icons/Telegram_A.png",
     "author": "kingsnakerrr",
     "level": 1,
     "system_version": ">=2.5.7",
     "history": {
+      "v0.9.115": "修复 MoviePilot v3 站点搜片兼容性（适配 recognize_media / search_by_id 的 media_source+media_id 参数与 SearchChain._parse_result），同时保持 v2 兼容。",
       "v0.9.114": "硬盘空间保护卡片调整为占 3 列，与上方网格对齐。",
       "v0.9.113": "恢复原有表单布局，仅保留硬盘保护卡片上移与去除底部多余空白/滚动条。",
       "v0.9.112": "全新安装默认关闭所有开关（插件状态/硬盘保护/随机补位）；硬盘保护卡片上移至第二行与不再推送列表并排，清理各页面多余底部空白。",
