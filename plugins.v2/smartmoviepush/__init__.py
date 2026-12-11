@@ -92,17 +92,17 @@ class SmartMoviePush(_PluginBase):
     plugin_name = "智能下载电影资源_惹咪之北"
     plugin_desc = "从新片、近期口碑、经典热门和随机发现中筛选影视资源并推送或自动下载。"
     plugin_icon = "Telegram_A.png"
-    plugin_version = "0.9.111"
+    plugin_version = "0.9.112"
     plugin_author = "kingsnakerrr"
     author_url = "https://github.com/kingsnakerrr"
     plugin_config_prefix = "smartmoviepush_"
     plugin_order = 60
     auth_level = 1
 
-    _enabled = True
+    _enabled = False
     _auto_push = False
     _auto_download = False
-    _random_download_enabled = True
+    _random_download_enabled = False
     _onlyonce = False
     _cron = "0 * * * *"
     _push_interval_minutes = 60
@@ -135,7 +135,7 @@ class SmartMoviePush(_PluginBase):
     _custom_telegram_token = ""
     _custom_telegram_thread = None
     _custom_telegram_lock = threading.RLock()
-    _disk_guard_enabled = True
+    _disk_guard_enabled = False
     _disk_guard_path = "/home"
     _disk_guard_threshold_gb = 300
     _disk_guard_recover_gb = 350
@@ -200,10 +200,10 @@ class SmartMoviePush(_PluginBase):
     def init_plugin(self, config: dict = None):
         self.stop_service()
         config = config or {}
-        self._enabled = bool(config.get("enabled", True))
+        self._enabled = bool(config.get("enabled", False))
         self._auto_push = bool(config.get("auto_push", False))
         self._auto_download = bool(config.get("auto_download", False))
-        self._random_download_enabled = bool(config.get("random_download_enabled", True))
+        self._random_download_enabled = bool(config.get("random_download_enabled", False))
         self._annual_dispatch_enabled = bool(config.get("annual_dispatch_enabled", False))
         self._annual_dispatch_count = max(1, min(int(config.get("annual_dispatch_count") or 5), 50))
         self._annual_max_active_downloads = max(1, min(int(config.get("annual_max_active_downloads") or 5), 50))
@@ -256,7 +256,7 @@ class SmartMoviePush(_PluginBase):
         self._telegram_admins_override = str(config.get("telegram_admins_override") or "").strip()
         self._telegram_chat_id_override = str(config.get("telegram_chat_id_override") or "").strip()
         self._configure_custom_telegram_bot()
-        self._disk_guard_enabled = bool(config.get("disk_guard_enabled", True))
+        self._disk_guard_enabled = bool(config.get("disk_guard_enabled", False))
         self._disk_guard_path = str(config.get("disk_guard_path") or "/home").strip()
         self._disk_guard_threshold_gb = max(1, int(config.get("disk_guard_threshold_gb") or 300))
         self._disk_guard_recover_gb = max(
@@ -611,9 +611,10 @@ class SmartMoviePush(_PluginBase):
                 ],
             }
         ], {
-            "enabled": True,
+            "enabled": False,
             "auto_push": False,
             "auto_download": False,
+            "random_download_enabled": False,
             "annual_dispatch_enabled": False,
             "annual_dispatch_count": 5,
             "annual_max_active_downloads": 5,
@@ -638,7 +639,7 @@ class SmartMoviePush(_PluginBase):
             "telegram_source": "",
             "telegram_admins_override": "",
             "telegram_chat_id_override": "",
-            "disk_guard_enabled": True,
+            "disk_guard_enabled": False,
             "disk_guard_path": "/home",
             "disk_guard_threshold_gb": 300,
             "disk_guard_recover_gb": 350,

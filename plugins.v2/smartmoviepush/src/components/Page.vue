@@ -395,12 +395,12 @@ const state = ref({
   summary: {}, queue: [], no_resource: [], resource_recheck: {}, history: [], suppressed: [], logs: [],
   monthly_tasks: [], monthly_archives: [],
   telegram: { source: '', admins_override: '', chat_id_override: '', sources: [] },
-  disk_guard: { enabled: true, active: false, free_gb: 0, threshold_gb: 300, recover_gb: 350, waiting: [] },
+  disk_guard: { enabled: false, active: false, free_gb: 0, threshold_gb: 300, recover_gb: 350, waiting: [] },
 })
 const telegramForm = ref({ source: '', admins_override: '', chat_id_override: '' })
-const diskForm = ref({ disk_guard_enabled: true, disk_guard_path: '/home', disk_guard_threshold_gb: 300, disk_guard_recover_gb: 350 })
+const diskForm = ref({ disk_guard_enabled: false, disk_guard_path: '/home', disk_guard_threshold_gb: 300, disk_guard_recover_gb: 350 })
 const pushForm = ref({ limit: 20, test_limit: 2, max_active_downloads: 20, max_searches: 80, min_seeders: 10, site_ids: [], min_score: 6 })
-const controlForm = ref({ enabled: true, auto_push: false, auto_download: false, random_download_enabled: true, push_interval_minutes: 60 })
+const controlForm = ref({ enabled: false, auto_push: false, auto_download: false, random_download_enabled: false, push_interval_minutes: 60 })
 const annualDispatchForm = ref({ annual_dispatch_count: 5, annual_max_active_downloads: 5 })
 const intervalItems = [30, 60, 120, 180, 240, 300].map(value => ({ title: `${value} 分钟`, value }))
 const downloadModeItems = [
@@ -421,7 +421,7 @@ function applyState(data, syncForms = true) {
     chat_id_override: data.telegram?.chat_id_override || '',
   }
   diskForm.value = {
-    disk_guard_enabled: data.disk_guard?.enabled !== false,
+    disk_guard_enabled: Boolean(data.disk_guard?.enabled),
     disk_guard_path: data.disk_guard?.path || '/home',
     disk_guard_threshold_gb: data.disk_guard?.threshold_gb || 300,
     disk_guard_recover_gb: data.disk_guard?.recover_gb || 350,
@@ -436,10 +436,10 @@ function applyState(data, syncForms = true) {
     min_score: data.summary?.min_score ?? 6,
   }
   controlForm.value = {
-    enabled: data.summary?.enabled !== false,
+    enabled: Boolean(data.summary?.enabled),
     auto_push: Boolean(data.summary?.auto_push),
     auto_download: Boolean(data.summary?.auto_download),
-    random_download_enabled: data.summary?.random_download_enabled !== false,
+    random_download_enabled: Boolean(data.summary?.random_download_enabled),
     push_interval_minutes: data.summary?.push_interval_minutes || 60,
   }
   annualDispatchForm.value = {
@@ -815,10 +815,8 @@ onUnmounted(() => {
           <div class="d-flex align-center justify-space-between"><div><div class="text-caption">不再推送列表</div><div class="text-h6 font-weight-bold">{{ state.suppressed.length }}</div><div class="text-caption mt-1">搜索、取消排除或批量清空</div></div><VIcon icon="mdi-chevron-right" /></div>
         </VCard>
       </div>
-    </div>
-
-    <div class="status-secondary-grid mb-3">
-      <VCard variant="tonal" :color="diskGuard.active ? 'error' : 'success'" class="pa-3 disk-guard-card compact-top-card">
+      <div class="status-item disk-guard-item">
+      <VCard variant="tonal" :color="diskGuard.active ? 'error' : 'success'" class="pa-3 h-100 disk-guard-card">
         <div class="d-flex align-center justify-space-between ga-2 mb-2">
           <div class="min-w-0">
             <div class="text-subtitle-1 font-weight-bold">硬盘空间保护</div>
@@ -845,19 +843,20 @@ onUnmounted(() => {
         </div>
         <VAlert v-if="diskGuard.last_error" type="warning" variant="tonal" density="compact" class="mt-2">{{ diskGuard.last_error }}</VAlert>
       </VCard>
+      </div>
     </div>
 
-    <VCard variant="outlined" class="pa-4 mb-4">
+    <VCard variant="outlined" class="pa-4 mb-0">
       <div class="text-h6 mb-1">推送与下载数量</div>
       <div class="text-caption text-medium-emphasis mb-3">定时任务按上方所选间隔使用“每轮数量”；“立即运行”使用“立即运行数量”，不受定时推送开关影响。硬盘保护启动后两者均暂停扫描、推荐推送和新增下载，旧下载继续；手动恢复保护后才重新运行。</div>
       <VRow dense class="settings-row push-settings-row">
-        <VCol cols="6" md="3"><VTextField v-model.number="pushForm.limit" label="每轮下载/推送（部）" type="number" :min="1" :max="50" density="compact" /></VCol>
-        <VCol cols="6" md="3"><VTextField v-model.number="pushForm.test_limit" label="立即运行数量（部）" type="number" :min="1" :max="50" density="compact" /></VCol>
-        <VCol cols="6" md="3"><VTextField v-model.number="pushForm.max_active_downloads" label="随机/其他同时下载上限（部）" type="number" :min="1" :max="100" density="compact" /></VCol>
+        <VCol cols="6" md="3"><VTextField v-model.number="pushForm.limit" label="每轮下载/推送（部）" type="number" :min="1" :max="50" density="compact" hide-details="auto" /></VCol>
+        <VCol cols="6" md="3"><VTextField v-model.number="pushForm.test_limit" label="立即运行数量（部）" type="number" :min="1" :max="50" density="compact" hide-details="auto" /></VCol>
+        <VCol cols="6" md="3"><VTextField v-model.number="pushForm.max_active_downloads" label="随机/其他同时下载上限（部）" type="number" :min="1" :max="100" density="compact" hide-details="auto" /></VCol>
         <VCol cols="6" md="3"><VTextField v-model.number="pushForm.min_seeders" label="最低做种人数（默认 10）" type="number" :min="0" :max="10000" density="compact" hint="先匹配 MoviePilot 规则，再筛选做种人数；0 为关闭。" persistent-hint /></VCol>
         <VCol cols="6" md="3"><VTextField v-model.number="pushForm.max_searches" label="每轮最多搜索候选电影" type="number" :min="20" :max="200" density="compact" hint="每部候选会同时搜索下面选中的全部站点" persistent-hint /></VCol>
         <VCol cols="12" md="3"><VTextField v-model.number="pushForm.min_score" label="TMDB 最低评分" type="number" :min="0" :max="10" :step="0.1" density="compact" hint="默认 6 分；提高后候选更少但平均质量更高" persistent-hint /></VCol>
-        <VCol cols="12" md="3"><VSelect v-model="pushForm.site_ids" :items="summary.site_options || []" item-title="title" item-value="value" label="资源搜索站点（可多选）" multiple chips closable-chips density="compact" hint="读取 MoviePilot 已配置站点" persistent-hint /></VCol>
+        <VCol cols="12" md="6"><VSelect v-model="pushForm.site_ids" :items="summary.site_options || []" item-title="title" item-value="value" label="资源搜索站点（可多选）" multiple chips closable-chips density="compact" hint="读取 MoviePilot 已配置站点" persistent-hint /></VCol>
       </VRow>
       <div class="d-flex flex-wrap ga-2">
         <VBtn color="primary" variant="tonal" :loading="loading" @click="savePushSettings">保存推送与下载设置</VBtn>
@@ -873,7 +872,7 @@ onUnmounted(() => {
     </div>
 
     <div v-else-if="activePage === 'annual'" class="page-panel" role="tabpanel">
-    <VCard variant="outlined" class="pa-4 mb-4">
+    <VCard variant="outlined" class="pa-4 mb-0">
       <div class="text-h6 mb-1">按年份筛选电影</div>
       <div class="text-caption text-medium-emphasis mb-3">选定年份后扫描全年；勾选影片只加入年度待下载候选。开启推送后每分钟检查年度空位并自动补位，年度与随机下载名额独立；最多保存 5 个扫描任务。</div>
       <VRow dense class="mb-3 annual-status-row">
@@ -898,7 +897,7 @@ onUnmounted(() => {
         <VAlert v-if="latestAnnualLog" class="mt-3" :type="latestAnnualLog.level === 'error' ? 'error' : latestAnnualLog.level === 'warning' ? 'warning' : 'info'" variant="tonal" density="compact">{{ latestAnnualLog.category }}：{{ logPreview(latestAnnualLog.message) }} · {{ formatLogTime(latestAnnualLog.created_at) }}</VAlert>
         <VAlert v-if="Number(summary.site_cooldown_until) * 1000 > Date.now()" class="mt-3" type="warning" variant="tonal" density="compact">PT 站点限流中，暂停搜索至 {{ formatRunTime(Number(summary.site_cooldown_until) * 1000) }}；候选保留，冷却后自动继续。</VAlert>
       </div>
-      <div class="d-flex flex-wrap align-center ga-3 mt-4 mb-3">
+      <div class="d-flex flex-wrap align-center ga-3 mt-3 mb-2">
         <VCombobox v-model="archiveYear" :items="archiveYearOptions" label="选择或输入年份" type="number" density="compact" hide-details class="monthly-year-select">
           <template #item="{ props: listProps, item }">
             <VListItem v-bind="listProps">
@@ -915,7 +914,7 @@ onUnmounted(() => {
     </div>
 
     <div v-else class="page-panel" role="tabpanel">
-    <VCard variant="outlined" class="pa-4 mb-4">
+    <VCard variant="outlined" class="pa-4 mb-0">
       <div class="text-h6 mb-1">Telegram 设置</div>
       <div class="text-caption text-medium-emphasis mb-3">三个输入框留空即跟随 MoviePilot 的 Telegram 通知设置；需要覆盖哪一项就直接输入哪一项。</div>
       <VRow dense class="settings-row telegram-settings-row">
@@ -1106,7 +1105,7 @@ onUnmounted(() => {
 .page-switcher { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; justify-content: space-between; gap: 12px; border-bottom: 1px solid rgba(var(--v-theme-on-surface), .14); padding: 4px 0 12px; background: rgb(var(--v-theme-surface)); }
 .page-switcher-tabs { display: flex; flex-wrap: wrap; gap: 8px; }
 .page-version { flex-shrink: 0; }
-.page-panel { min-height: max(900px, calc(100dvh - 130px)); padding-top: 8px; }
+.page-panel { min-height: 0; padding-top: 8px; }
 .active-download-dialog { min-height: min(720px, 78dvh); }
 .history-dialog { width: min(75rem, calc(100vw - 48px)); height: min(84rem, calc(100dvh - 48px)); max-height: calc(100dvh - 48px); }
 .history-dialog :deep(.v-card-text) { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
@@ -1116,7 +1115,7 @@ onUnmounted(() => {
   grid-template-columns: repeat(7, minmax(0, 1fr));
   gap: 8px;
   align-items: stretch;
-  margin-bottom: 4px !important;
+  margin-bottom: 12px !important;
 }
 .status-item { min-width: 0; }
 .status-card {
@@ -1127,12 +1126,7 @@ onUnmounted(() => {
 }
 .status-card :deep(.v-field) { min-width: 0; }
 .status-card .text-caption { line-height: 1.25; }
-.status-secondary-grid {
-  display: grid;
-  grid-template-columns: repeat(7, minmax(0, 1fr));
-  gap: 8px;
-}
-.compact-top-card { grid-column: span 3; }
+.disk-guard-item { grid-column: span 6; }
 .disk-controls-grid {
   display: grid;
   grid-template-columns: 1.15fr 1.35fr 1fr 1fr;
@@ -1141,12 +1135,12 @@ onUnmounted(() => {
 }
 .disk-rule-text { margin-left: auto; opacity: .85; }
 .settings-row {
-  row-gap: 10px;
-  margin-bottom: 10px !important;
+  row-gap: 6px;
+  margin-bottom: 8px !important;
 }
 .settings-row :deep(.v-input__details) {
-  min-height: 28px;
-  padding-top: 7px;
+  min-height: 18px;
+  padding-top: 4px;
 }
 .telegram-settings-row { margin-bottom: 4px !important; }
 .access-lock-card { max-width: 520px; }
@@ -1156,8 +1150,7 @@ onUnmounted(() => {
     overflow-x: auto;
     padding-bottom: 6px;
   }
-  .status-secondary-grid { grid-template-columns: 1fr; }
-  .compact-top-card { grid-column: 1; }
+  .disk-guard-item { grid-column: span 3; }
   .disk-controls-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .disk-rule-text { width: 100%; margin-left: 0; }
 }
@@ -1184,6 +1177,6 @@ onUnmounted(() => {
 .monthly-row-score { width: 86px; justify-self: start; text-align: left; font-weight: 600; }
 .monthly-row-votes { display: block; font-size: 11px; font-weight: 400; opacity: .65; }
 .monthly-row-status { width: max-content; max-width: 200px; justify-self: start; white-space: nowrap; }
-@media (max-width: 600px) { .page-switcher { align-items: flex-start; } .page-switcher-tabs { gap: 4px; } .page-switcher-tabs :deep(.v-btn) { min-width: 0; padding: 0 8px; font-size: 12px; } .page-panel { min-height: calc(100dvh - 110px); } .monthly-movie-row { grid-template-columns: 28px 44px minmax(0, 1fr); gap: 8px; padding: 8px; } .monthly-row-poster { width: 44px; height: 62px; } .monthly-row-score { grid-column: 3; width: auto; } .monthly-row-status { grid-column: 3; } .monthly-row-votes { display: none; } }
+@media (max-width: 600px) { .page-switcher { align-items: flex-start; } .page-switcher-tabs { gap: 4px; } .page-switcher-tabs :deep(.v-btn) { min-width: 0; padding: 0 8px; font-size: 12px; } .monthly-movie-row { grid-template-columns: 28px 44px minmax(0, 1fr); gap: 8px; padding: 8px; } .monthly-row-poster { width: 44px; height: 62px; } .monthly-row-score { grid-column: 3; width: auto; } .monthly-row-status { grid-column: 3; } .monthly-row-votes { display: none; } }
 </style>
 

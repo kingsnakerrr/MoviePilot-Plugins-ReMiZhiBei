@@ -48,7 +48,7 @@ const _hoisted_26 = { class: "text-h6 font-weight-bold" };
 const _hoisted_27 = { class: "status-item" };
 const _hoisted_28 = { class: "d-flex align-center justify-space-between" };
 const _hoisted_29 = { class: "text-h6 font-weight-bold" };
-const _hoisted_30 = { class: "status-secondary-grid mb-3" };
+const _hoisted_30 = { class: "status-item disk-guard-item" };
 const _hoisted_31 = { class: "d-flex align-center justify-space-between ga-2 mb-2" };
 const _hoisted_32 = { class: "min-w-0" };
 const _hoisted_33 = { class: "text-caption text-truncate" };
@@ -76,7 +76,7 @@ const _hoisted_50 = { class: "text-h6 font-weight-bold" };
 const _hoisted_51 = { class: "monthly-task-row pa-3 mb-3" };
 const _hoisted_52 = { class: "d-flex flex-wrap align-center ga-3" };
 const _hoisted_53 = { class: "text-caption text-medium-emphasis mt-2" };
-const _hoisted_54 = { class: "d-flex flex-wrap align-center ga-3 mt-4 mb-3" };
+const _hoisted_54 = { class: "d-flex flex-wrap align-center ga-3 mt-3 mb-2" };
 const _hoisted_55 = { key: 0 };
 const _hoisted_56 = {
   key: 2,
@@ -539,12 +539,12 @@ const state = ref({
   summary: {}, queue: [], no_resource: [], resource_recheck: {}, history: [], suppressed: [], logs: [],
   monthly_tasks: [], monthly_archives: [],
   telegram: { source: '', admins_override: '', chat_id_override: '', sources: [] },
-  disk_guard: { enabled: true, active: false, free_gb: 0, threshold_gb: 300, recover_gb: 350, waiting: [] },
+  disk_guard: { enabled: false, active: false, free_gb: 0, threshold_gb: 300, recover_gb: 350, waiting: [] },
 });
 const telegramForm = ref({ source: '', admins_override: '', chat_id_override: '' });
-const diskForm = ref({ disk_guard_enabled: true, disk_guard_path: '/home', disk_guard_threshold_gb: 300, disk_guard_recover_gb: 350 });
+const diskForm = ref({ disk_guard_enabled: false, disk_guard_path: '/home', disk_guard_threshold_gb: 300, disk_guard_recover_gb: 350 });
 const pushForm = ref({ limit: 20, test_limit: 2, max_active_downloads: 20, max_searches: 80, min_seeders: 10, site_ids: [], min_score: 6 });
-const controlForm = ref({ enabled: true, auto_push: false, auto_download: false, random_download_enabled: true, push_interval_minutes: 60 });
+const controlForm = ref({ enabled: false, auto_push: false, auto_download: false, random_download_enabled: false, push_interval_minutes: 60 });
 const annualDispatchForm = ref({ annual_dispatch_count: 5, annual_max_active_downloads: 5 });
 const intervalItems = [30, 60, 120, 180, 240, 300].map(value => ({ title: `${value} 分钟`, value }));
 const downloadModeItems = [
@@ -565,7 +565,7 @@ function applyState(data, syncForms = true) {
     chat_id_override: data.telegram?.chat_id_override || '',
   };
   diskForm.value = {
-    disk_guard_enabled: data.disk_guard?.enabled !== false,
+    disk_guard_enabled: Boolean(data.disk_guard?.enabled),
     disk_guard_path: data.disk_guard?.path || '/home',
     disk_guard_threshold_gb: data.disk_guard?.threshold_gb || 300,
     disk_guard_recover_gb: data.disk_guard?.recover_gb || 350,
@@ -580,10 +580,10 @@ function applyState(data, syncForms = true) {
     min_score: data.summary?.min_score ?? 6,
   };
   controlForm.value = {
-    enabled: data.summary?.enabled !== false,
+    enabled: Boolean(data.summary?.enabled),
     auto_push: Boolean(data.summary?.auto_push),
     auto_download: Boolean(data.summary?.auto_download),
-    random_download_enabled: data.summary?.random_download_enabled !== false,
+    random_download_enabled: Boolean(data.summary?.random_download_enabled),
     push_interval_minutes: data.summary?.push_interval_minutes || 60,
   };
   annualDispatchForm.value = {
@@ -1249,150 +1249,150 @@ return (_ctx, _cache) => {
                         ]),
                         _: 1
                       })
-                    ])
-                  ]),
-                  _createElementVNode("div", _hoisted_30, [
-                    _createVNode(_component_VCard, {
-                      variant: "tonal",
-                      color: diskGuard.value.active ? 'error' : 'success',
-                      class: "pa-3 disk-guard-card compact-top-card"
-                    }, {
-                      default: _withCtx(() => [
-                        _createElementVNode("div", _hoisted_31, [
-                          _createElementVNode("div", _hoisted_32, [
-                            _cache[114] || (_cache[114] = _createElementVNode("div", { class: "text-subtitle-1 font-weight-bold" }, "硬盘空间保护", -1)),
-                            _createElementVNode("div", _hoisted_33, _toDisplayString(diskGuard.value.active ? '保护中：定时推送与新下载暂停，旧下载继续' : '正常：允许推送与新增下载'), 1)
+                    ]),
+                    _createElementVNode("div", _hoisted_30, [
+                      _createVNode(_component_VCard, {
+                        variant: "tonal",
+                        color: diskGuard.value.active ? 'error' : 'success',
+                        class: "pa-3 h-100 disk-guard-card"
+                      }, {
+                        default: _withCtx(() => [
+                          _createElementVNode("div", _hoisted_31, [
+                            _createElementVNode("div", _hoisted_32, [
+                              _cache[114] || (_cache[114] = _createElementVNode("div", { class: "text-subtitle-1 font-weight-bold" }, "硬盘空间保护", -1)),
+                              _createElementVNode("div", _hoisted_33, _toDisplayString(diskGuard.value.active ? '保护中：定时推送与新下载暂停，旧下载继续' : '正常：允许推送与新增下载'), 1)
+                            ]),
+                            _createElementVNode("div", _hoisted_34, [
+                              _createElementVNode("div", _hoisted_35, "剩余 " + _toDisplayString(diskGuard.value.free_gb ?? 0) + "G", 1),
+                              _createElementVNode("div", _hoisted_36, "暂停 " + _toDisplayString(diskGuard.value.waiting_count || 0) + " 个", 1)
+                            ])
                           ]),
-                          _createElementVNode("div", _hoisted_34, [
-                            _createElementVNode("div", _hoisted_35, "剩余 " + _toDisplayString(diskGuard.value.free_gb ?? 0) + "G", 1),
-                            _createElementVNode("div", _hoisted_36, "暂停 " + _toDisplayString(diskGuard.value.waiting_count || 0) + " 个", 1)
-                          ])
-                        ]),
-                        _createElementVNode("div", _hoisted_37, [
-                          _createVNode(_component_VSwitch, {
-                            modelValue: diskForm.value.disk_guard_enabled,
-                            "onUpdate:modelValue": _cache[19] || (_cache[19] = $event => ((diskForm.value.disk_guard_enabled) = $event)),
-                            label: "启用保护",
-                            color: "success",
-                            density: "compact",
-                            "hide-details": ""
-                          }, null, 8, ["modelValue"]),
-                          _createVNode(_component_VTextField, {
-                            modelValue: diskForm.value.disk_guard_path,
-                            "onUpdate:modelValue": _cache[20] || (_cache[20] = $event => ((diskForm.value.disk_guard_path) = $event)),
-                            label: "检测路径",
-                            density: "compact",
-                            "hide-details": ""
-                          }, null, 8, ["modelValue"]),
-                          _createVNode(_component_VTextField, {
-                            modelValue: diskForm.value.disk_guard_threshold_gb,
-                            "onUpdate:modelValue": _cache[21] || (_cache[21] = $event => ((diskForm.value.disk_guard_threshold_gb) = $event)),
-                            modelModifiers: { number: true },
-                            label: "停止新增（G）",
-                            type: "number",
-                            density: "compact",
-                            "hide-details": ""
-                          }, null, 8, ["modelValue"]),
-                          _createVNode(_component_VTextField, {
-                            modelValue: diskForm.value.disk_guard_recover_gb,
-                            "onUpdate:modelValue": _cache[22] || (_cache[22] = $event => ((diskForm.value.disk_guard_recover_gb) = $event)),
-                            modelModifiers: { number: true },
-                            label: "允许恢复（G）",
-                            type: "number",
-                            density: "compact",
-                            "hide-details": ""
-                          }, null, 8, ["modelValue"])
-                        ]),
-                        _createElementVNode("div", _hoisted_38, [
-                          _createVNode(_component_VBtn, {
-                            size: "small",
-                            color: "primary",
-                            variant: "tonal",
-                            loading: loading.value,
-                            onClick: saveDiskGuard
-                          }, {
-                            default: _withCtx(() => [...(_cache[115] || (_cache[115] = [
-                              _createTextVNode("保存", -1)
-                            ]))]),
-                            _: 1
-                          }, 8, ["loading"]),
-                          _createVNode(_component_VBtn, {
-                            size: "small",
-                            variant: "tonal",
-                            loading: loading.value,
-                            onClick: _cache[23] || (_cache[23] = $event => (runAction('disk_guard_check')))
-                          }, {
-                            default: _withCtx(() => [...(_cache[116] || (_cache[116] = [
-                              _createTextVNode("立即检查", -1)
-                            ]))]),
-                            _: 1
-                          }, 8, ["loading"]),
-                          (diskGuard.value.active && !diskGuard.value.acked)
-                            ? (_openBlock(), _createBlock(_component_VBtn, {
+                          _createElementVNode("div", _hoisted_37, [
+                            _createVNode(_component_VSwitch, {
+                              modelValue: diskForm.value.disk_guard_enabled,
+                              "onUpdate:modelValue": _cache[19] || (_cache[19] = $event => ((diskForm.value.disk_guard_enabled) = $event)),
+                              label: "启用保护",
+                              color: "success",
+                              density: "compact",
+                              "hide-details": ""
+                            }, null, 8, ["modelValue"]),
+                            _createVNode(_component_VTextField, {
+                              modelValue: diskForm.value.disk_guard_path,
+                              "onUpdate:modelValue": _cache[20] || (_cache[20] = $event => ((diskForm.value.disk_guard_path) = $event)),
+                              label: "检测路径",
+                              density: "compact",
+                              "hide-details": ""
+                            }, null, 8, ["modelValue"]),
+                            _createVNode(_component_VTextField, {
+                              modelValue: diskForm.value.disk_guard_threshold_gb,
+                              "onUpdate:modelValue": _cache[21] || (_cache[21] = $event => ((diskForm.value.disk_guard_threshold_gb) = $event)),
+                              modelModifiers: { number: true },
+                              label: "停止新增（G）",
+                              type: "number",
+                              density: "compact",
+                              "hide-details": ""
+                            }, null, 8, ["modelValue"]),
+                            _createVNode(_component_VTextField, {
+                              modelValue: diskForm.value.disk_guard_recover_gb,
+                              "onUpdate:modelValue": _cache[22] || (_cache[22] = $event => ((diskForm.value.disk_guard_recover_gb) = $event)),
+                              modelModifiers: { number: true },
+                              label: "允许恢复（G）",
+                              type: "number",
+                              density: "compact",
+                              "hide-details": ""
+                            }, null, 8, ["modelValue"])
+                          ]),
+                          _createElementVNode("div", _hoisted_38, [
+                            _createVNode(_component_VBtn, {
+                              size: "small",
+                              color: "primary",
+                              variant: "tonal",
+                              loading: loading.value,
+                              onClick: saveDiskGuard
+                            }, {
+                              default: _withCtx(() => [...(_cache[115] || (_cache[115] = [
+                                _createTextVNode("保存", -1)
+                              ]))]),
+                              _: 1
+                            }, 8, ["loading"]),
+                            _createVNode(_component_VBtn, {
+                              size: "small",
+                              variant: "tonal",
+                              loading: loading.value,
+                              onClick: _cache[23] || (_cache[23] = $event => (runAction('disk_guard_check')))
+                            }, {
+                              default: _withCtx(() => [...(_cache[116] || (_cache[116] = [
+                                _createTextVNode("立即检查", -1)
+                              ]))]),
+                              _: 1
+                            }, 8, ["loading"]),
+                            (diskGuard.value.active && !diskGuard.value.acked)
+                              ? (_openBlock(), _createBlock(_component_VBtn, {
+                                  key: 0,
+                                  size: "small",
+                                  color: "warning",
+                                  variant: "tonal",
+                                  loading: loading.value,
+                                  onClick: _cache[24] || (_cache[24] = $event => (runAction('disk_guard_ack', { incident_id: diskGuard.value.incident_id })))
+                                }, {
+                                  default: _withCtx(() => [...(_cache[117] || (_cache[117] = [
+                                    _createTextVNode("收到，停止提醒", -1)
+                                  ]))]),
+                                  _: 1
+                                }, 8, ["loading"]))
+                              : _createCommentVNode("", true),
+                            (diskGuard.value.active)
+                              ? (_openBlock(), _createBlock(_component_VBtn, {
+                                  key: 1,
+                                  size: "small",
+                                  color: "success",
+                                  variant: "tonal",
+                                  loading: loading.value,
+                                  onClick: _cache[25] || (_cache[25] = $event => (runAction('disk_guard_resume')))
+                                }, {
+                                  default: _withCtx(() => [...(_cache[118] || (_cache[118] = [
+                                    _createTextVNode("清理后恢复", -1)
+                                  ]))]),
+                                  _: 1
+                                }, 8, ["loading"]))
+                              : _createCommentVNode("", true),
+                            (diskGuard.value.waiting_count)
+                              ? (_openBlock(), _createBlock(_component_VBtn, {
+                                  key: 2,
+                                  size: "small",
+                                  variant: "text",
+                                  onClick: _cache[26] || (_cache[26] = $event => (dialog.value = 'disk'))
+                                }, {
+                                  default: _withCtx(() => [...(_cache[119] || (_cache[119] = [
+                                    _createTextVNode("查看暂停种子", -1)
+                                  ]))]),
+                                  _: 1
+                                }))
+                              : _createCommentVNode("", true),
+                            _createElementVNode("span", _hoisted_39, _toDisplayString(diskGuard.value.active && diskGuard.value.recovered ? `已达到 ${diskGuard.value.recover_gb}G 恢复线，请手动恢复。` : `低于 ${diskGuard.value.threshold_gb}G 停止新增，清理到 ${diskGuard.value.recover_gb}G 后恢复。`), 1)
+                          ]),
+                          (diskGuard.value.last_error)
+                            ? (_openBlock(), _createBlock(_component_VAlert, {
                                 key: 0,
-                                size: "small",
-                                color: "warning",
+                                type: "warning",
                                 variant: "tonal",
-                                loading: loading.value,
-                                onClick: _cache[24] || (_cache[24] = $event => (runAction('disk_guard_ack', { incident_id: diskGuard.value.incident_id })))
+                                density: "compact",
+                                class: "mt-2"
                               }, {
-                                default: _withCtx(() => [...(_cache[117] || (_cache[117] = [
-                                  _createTextVNode("收到，停止提醒", -1)
-                                ]))]),
-                                _: 1
-                              }, 8, ["loading"]))
-                            : _createCommentVNode("", true),
-                          (diskGuard.value.active)
-                            ? (_openBlock(), _createBlock(_component_VBtn, {
-                                key: 1,
-                                size: "small",
-                                color: "success",
-                                variant: "tonal",
-                                loading: loading.value,
-                                onClick: _cache[25] || (_cache[25] = $event => (runAction('disk_guard_resume')))
-                              }, {
-                                default: _withCtx(() => [...(_cache[118] || (_cache[118] = [
-                                  _createTextVNode("清理后恢复", -1)
-                                ]))]),
-                                _: 1
-                              }, 8, ["loading"]))
-                            : _createCommentVNode("", true),
-                          (diskGuard.value.waiting_count)
-                            ? (_openBlock(), _createBlock(_component_VBtn, {
-                                key: 2,
-                                size: "small",
-                                variant: "text",
-                                onClick: _cache[26] || (_cache[26] = $event => (dialog.value = 'disk'))
-                              }, {
-                                default: _withCtx(() => [...(_cache[119] || (_cache[119] = [
-                                  _createTextVNode("查看暂停种子", -1)
-                                ]))]),
+                                default: _withCtx(() => [
+                                  _createTextVNode(_toDisplayString(diskGuard.value.last_error), 1)
+                                ]),
                                 _: 1
                               }))
-                            : _createCommentVNode("", true),
-                          _createElementVNode("span", _hoisted_39, _toDisplayString(diskGuard.value.active && diskGuard.value.recovered ? `已达到 ${diskGuard.value.recover_gb}G 恢复线，请手动恢复。` : `低于 ${diskGuard.value.threshold_gb}G 停止新增，清理到 ${diskGuard.value.recover_gb}G 后恢复。`), 1)
+                            : _createCommentVNode("", true)
                         ]),
-                        (diskGuard.value.last_error)
-                          ? (_openBlock(), _createBlock(_component_VAlert, {
-                              key: 0,
-                              type: "warning",
-                              variant: "tonal",
-                              density: "compact",
-                              class: "mt-2"
-                            }, {
-                              default: _withCtx(() => [
-                                _createTextVNode(_toDisplayString(diskGuard.value.last_error), 1)
-                              ]),
-                              _: 1
-                            }))
-                          : _createCommentVNode("", true)
-                      ]),
-                      _: 1
-                    }, 8, ["color"])
+                        _: 1
+                      }, 8, ["color"])
+                    ])
                   ]),
                   _createVNode(_component_VCard, {
                     variant: "outlined",
-                    class: "pa-4 mb-4"
+                    class: "pa-4 mb-0"
                   }, {
                     default: _withCtx(() => [
                       _cache[124] || (_cache[124] = _createElementVNode("div", { class: "text-h6 mb-1" }, "推送与下载数量", -1)),
@@ -1415,7 +1415,8 @@ return (_ctx, _cache) => {
                                 type: "number",
                                 min: 1,
                                 max: 50,
-                                density: "compact"
+                                density: "compact",
+                                "hide-details": "auto"
                               }, null, 8, ["modelValue"])
                             ]),
                             _: 1
@@ -1433,7 +1434,8 @@ return (_ctx, _cache) => {
                                 type: "number",
                                 min: 1,
                                 max: 50,
-                                density: "compact"
+                                density: "compact",
+                                "hide-details": "auto"
                               }, null, 8, ["modelValue"])
                             ]),
                             _: 1
@@ -1451,7 +1453,8 @@ return (_ctx, _cache) => {
                                 type: "number",
                                 min: 1,
                                 max: 100,
-                                density: "compact"
+                                density: "compact",
+                                "hide-details": "auto"
                               }, null, 8, ["modelValue"])
                             ]),
                             _: 1
@@ -1519,7 +1522,7 @@ return (_ctx, _cache) => {
                           }),
                           _createVNode(_component_VCol, {
                             cols: "12",
-                            md: "3"
+                            md: "6"
                           }, {
                             default: _withCtx(() => [
                               _createVNode(_component_VSelect, {
@@ -1616,7 +1619,7 @@ return (_ctx, _cache) => {
                 ? (_openBlock(), _createElementBlock("div", _hoisted_41, [
                     _createVNode(_component_VCard, {
                       variant: "outlined",
-                      class: "pa-4 mb-4"
+                      class: "pa-4 mb-0"
                     }, {
                       default: _withCtx(() => [
                         _cache[135] || (_cache[135] = _createElementVNode("div", { class: "text-h6 mb-1" }, "按年份筛选电影", -1)),
@@ -1933,7 +1936,7 @@ return (_ctx, _cache) => {
                 : (_openBlock(), _createElementBlock("div", _hoisted_56, [
                     _createVNode(_component_VCard, {
                       variant: "outlined",
-                      class: "pa-4 mb-4"
+                      class: "pa-4 mb-0"
                     }, {
                       default: _withCtx(() => [
                         _cache[139] || (_cache[139] = _createElementVNode("div", { class: "text-h6 mb-1" }, "Telegram 设置", -1)),
@@ -2954,6 +2957,6 @@ return (_ctx, _cache) => {
 }
 
 };
-const Page = /*#__PURE__*/_export_sfc(_sfc_main, [['__scopeId',"data-v-ccce9fb0"]]);
+const Page = /*#__PURE__*/_export_sfc(_sfc_main, [['__scopeId',"data-v-9db539c2"]]);
 
 export { Page as default };
