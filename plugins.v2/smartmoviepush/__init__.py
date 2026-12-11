@@ -92,7 +92,7 @@ class SmartMoviePush(_PluginBase):
     plugin_name = "智能下载电影资源_惹咪之北"
     plugin_desc = "从新片、近期口碑、经典热门和随机发现中筛选影视资源并推送或自动下载。"
     plugin_icon = "Telegram_A.png"
-    plugin_version = "0.9.115"
+    plugin_version = "0.9.116"
     plugin_author = "kingsnakerrr"
     author_url = "https://github.com/kingsnakerrr"
     plugin_config_prefix = "smartmoviepush_"
@@ -2698,11 +2698,39 @@ class SmartMoviePush(_PluginBase):
                 parsed = spider._MTorrentSpider__parse_result(rows)
             except Exception as err:
                 raise PTSearchUnavailable(f"馒头资源解析失败：{type(err).__name__}，未缓存为无资源") from err
-            return [TorrentInfo(site=site.get("id"), site_name=site.get("name"),
-                                site_cookie=site.get("cookie"), site_ua=site.get("ua"),
-                                site_proxy=site.get("proxy"), site_order=site.get("pri"),
-                                site_downloader=site.get("downloader"), **row)
-                    for row in parsed]
+            return [self._build_torrent_info(site, row) for row in parsed]
+
+    @staticmethod
+    def _build_torrent_info(site: dict, row: dict) -> TorrentInfo:
+        """兼容 MoviePilot v2 与 v3 的 TorrentInfo 构造，过滤未知字段并映射 imdbid。"""
+        merged = {
+            "site": site.get("id"),
+            "site_name": site.get("name"),
+            "site_cookie": site.get("cookie"),
+            "site_ua": site.get("ua"),
+            "site_proxy": site.get("proxy"),
+            "site_order": site.get("pri"),
+            "site_downloader": site.get("downloader"),
+            **(row if isinstance(row, dict) else {}),
+        }
+        valid_fields = (
+            getattr(TorrentInfo, "__dataclass_fields__", None)
+            or getattr(TorrentInfo, "model_fields", None)
+            or getattr(TorrentInfo, "__fields__", None)
+        )
+        if valid_fields:
+            if "imdbid" in merged and "imdbid" not in valid_fields:
+                imdb_val = str(merged.pop("imdbid") or "").strip()
+                if imdb_val and "media_id" in valid_fields and not merged.get("media_id"):
+                    merged["media_id"] = imdb_val
+                    if "media_source" in valid_fields and not merged.get("media_source"):
+                        try:
+                            from app.schemas.types import MediaSource
+                            merged["media_source"] = MediaSource.IMDb
+                        except Exception:
+                            pass
+            merged = {k: v for k, v in merged.items() if k in valid_fields}
+        return TorrentInfo(**merged)
 
     def _pause_transient_pt_search(self) -> None:
         """Briefly pause both queues after an upstream outage, without marking films absent."""
