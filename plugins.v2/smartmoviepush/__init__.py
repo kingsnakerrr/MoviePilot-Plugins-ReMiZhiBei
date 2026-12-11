@@ -92,7 +92,7 @@ class SmartMoviePush(_PluginBase):
     plugin_name = "智能下载电影资源_惹咪之北"
     plugin_desc = "从新片、近期口碑、经典热门和随机发现中筛选影视资源并推送或自动下载。"
     plugin_icon = "Telegram_A.png"
-    plugin_version = "0.9.118"
+    plugin_version = "0.9.119"
     plugin_author = "kingsnakerrr"
     author_url = "https://github.com/kingsnakerrr"
     plugin_config_prefix = "smartmoviepush_"
@@ -101,6 +101,8 @@ class SmartMoviePush(_PluginBase):
 
     _enabled = False
     _torrent_category = "moviedownload_rmzb"
+    _plugin_repo_url = "https://github.com/kingsnakerrr/MoviePilot-Plugins-ReMiZhiBei/"
+    _plugin_package_url = "https://raw.githubusercontent.com/kingsnakerrr/MoviePilot-Plugins-ReMiZhiBei/main/package.v2.json"
     _auto_push = False
     _auto_download = False
     _random_download_enabled = False
@@ -801,6 +803,85 @@ class SmartMoviePush(_PluginBase):
                 ]},
             ],
         }]
+
+    @staticmethod
+    def _parse_version_tuple(version: str) -> tuple:
+        parts = []
+        for token in re.findall(r"\d+", str(version or "")):
+            try:
+                parts.append(int(token))
+            except ValueError:
+                pass
+        return tuple(parts) if parts else (0,)
+
+    def _api_check_update(self) -> dict:
+        """查询 GitHub 仓库 package.v2.json 中的最新版本与更新说明。"""
+        url = f"{self._plugin_package_url}?t={int(time.time())}"
+        try:
+            res = RequestUtils(timeout=15, proxies=settings.PROXY).get_res(url)
+            if not res or res.status_code != 200:
+                status = getattr(res, "status_code", "无响应")
+                return {"success": False, "message": f"拉取 GitHub 版本信息失败（HTTP {status}）"}
+            pkg = res.json() or {}
+        except Exception as err:
+            return {"success": False, "message": f"检查 GitHub 更新失败：{type(err).__name__}: {err}"}
+        info = pkg.get(self.__class__.__name__) or {}
+        latest = str(info.get("version") or "").strip()
+        if not latest:
+            return {"success": False, "message": "GitHub package.v2.json 中未找到本插件版本信息"}
+        current = str(self.plugin_version or "").strip()
+        has_update = self._parse_version_tuple(latest) > self._parse_version_tuple(current)
+        raw_history = info.get("history") or {}
+        history = [{"version": str(k), "note": str(v)} for k, v in list(raw_history.items())[:6]]
+        return {
+            "success": True,
+            "data": {
+                "current_version": current,
+                "latest_version": latest,
+                "has_update": has_update,
+                "history": history,
+                "repo_url": self._plugin_repo_url,
+            },
+        }
+
+    def _api_upgrade_plugin(self) -> dict:
+        """通过 MoviePilot PluginHelper 从 GitHub 在线升级并重载本插件（兼容 v2/v3）。"""
+        try:
+            from app.helper.plugin import PluginHelper
+            from app.core.plugin import PluginManager
+        except Exception as err:
+            return {"success": False, "message": f"无法加载 MoviePilot 插件管理器：{err}"}
+        helper = PluginHelper()
+        ok, msg = False, ""
+        try:
+            ok, msg = helper.install(
+                pid=self.__class__.__name__,
+                repo_url=self._plugin_repo_url,
+                force_install=True,
+            )
+        except TypeError:
+            try:
+                ok, msg = helper.install(
+                    pid=self.__class__.__name__,
+                    repo_url=self._plugin_repo_url,
+                    package_version="v2",
+                    force_install=True,
+                )
+            except Exception as err:
+                return {"success": False, "message": f"插件安装调用失败：{err}"}
+        except Exception as err:
+            return {"success": False, "message": f"从 GitHub 升级失败：{err}"}
+        if not ok:
+            return {"success": False, "message": f"升级失败：{msg or '请检查网络或代理设置'}"}
+        try:
+            PluginManager().reload_plugin(self.__class__.__name__)
+        except Exception as err:
+            logger.warning(f"插件升级后重载提示：{err}")
+        self._append_plugin_log("插件升级", f"已从 GitHub 升级到最新版本：{msg or 'OK'}")
+        return {
+            "success": True,
+            "message": "已升级到 GitHub 最新版本并重载插件，请按 Ctrl+Shift+R 刷新页面查看最新版。",
+        }
 
     def _api_toggle_auto_push(self) -> dict:
         self._auto_push = not self._auto_push
@@ -2192,6 +2273,10 @@ class SmartMoviePush(_PluginBase):
                                  f"年度下载已满 {annual_active}/{self._annual_max_active_downloads}，空位出现后继续"
                                  if annual_active >= self._annual_max_active_downloads
                                  else "后台逐部搜索 PT 资源并提交")}
+        elif action == "check_update":
+            return self._api_check_update()
+        elif action == "upgrade_plugin":
+            return self._api_upgrade_plugin()
         elif action == "telegram_test":
             if not self._telegram_enabled:
                 return {"success": False, "message": "Telegram 通知开关已关闭，请先开启后再发送测试消息"}

@@ -488,6 +488,60 @@ async function runAction(action, extra = {}) {
   }
 }
 
+const upgradeBusy = ref(false)
+const upgradeInstalling = ref(false)
+const upgradeInfo = ref(null)
+const upgradeError = ref('')
+
+async function checkPluginUpdate() {
+  upgradeBusy.value = true
+  upgradeError.value = ''
+  try {
+    const response = await props.api.post('plugin/SmartMoviePush/ui_action', {
+      action: 'check_update',
+      access_token: accessToken.value,
+    })
+    const body = envelope(response)
+    if (body?.success === false) {
+      upgradeError.value = body.message || '检查更新失败'
+      return
+    }
+    upgradeInfo.value = body?.data || unwrap(response) || null
+  } catch (err) {
+    upgradeError.value = err?.message || '检查更新失败'
+  } finally {
+    upgradeBusy.value = false
+  }
+}
+
+async function openUpgradeDialog() {
+  dialog.value = 'upgrade'
+  await checkPluginUpdate()
+}
+
+async function runUpgradePlugin() {
+  upgradeInstalling.value = true
+  upgradeError.value = ''
+  try {
+    const response = await props.api.post('plugin/SmartMoviePush/ui_action', {
+      action: 'upgrade_plugin',
+      access_token: accessToken.value,
+    })
+    const body = envelope(response)
+    if (body?.success === false) {
+      upgradeError.value = body.message || '升级失败'
+      return
+    }
+    message.value = body?.message || '已升级到 GitHub 最新版，请按 Ctrl+Shift+R 刷新页面'
+    dialog.value = ''
+    await loadStatus(true)
+  } catch (err) {
+    upgradeError.value = err?.message || '升级失败'
+  } finally {
+    upgradeInstalling.value = false
+  }
+}
+
 async function saveTelegram() {
   loading.value = true
   error.value = ''
@@ -766,7 +820,7 @@ onUnmounted(() => {
         <VBtn :variant="activePage === 'annual' ? 'flat' : 'text'" :color="activePage === 'annual' ? 'primary' : undefined" role="tab" :aria-selected="activePage === 'annual'" @click="switchPage('annual')">按年下载</VBtn>
         <VBtn :variant="activePage === 'telegram' ? 'flat' : 'text'" :color="activePage === 'telegram' ? 'primary' : undefined" role="tab" :aria-selected="activePage === 'telegram'" @click="switchPage('telegram')">Telegram 设置</VBtn>
       </div>
-      <VChip size="small" variant="tonal" color="primary" class="page-version">v{{ summary.plugin_version || '0.9.63' }}</VChip>
+      <VChip size="small" variant="tonal" color="primary" class="page-version page-version-clickable" title="点击检查并升级到 GitHub 最新版" @click="openUpgradeDialog">v{{ summary.plugin_version || '0.9.119' }}</VChip>
     </div>
     <div v-if="activePage === 'random'" class="page-panel" role="tabpanel">
     <div class="status-grid mb-3">
@@ -1100,6 +1154,34 @@ onUnmounted(() => {
           </VDataTable>
         </VCardText>
       </VCard>
+      <VCard v-else-if="dialog === 'upgrade'" title="检查更新 / 一键升级（GitHub）">
+        <VDialogCloseBtn @click="dialog = ''" />
+        <VCardText>
+          <VAlert v-if="upgradeError" type="error" variant="tonal" density="compact" class="mb-3">{{ upgradeError }}</VAlert>
+          <div v-if="upgradeBusy && !upgradeInfo" class="text-body-2 text-medium-emphasis py-4">正在从 GitHub 获取最新版本信息...</div>
+          <template v-else-if="upgradeInfo">
+            <div class="d-flex flex-wrap align-center ga-3 mb-3">
+              <VChip size="small" variant="tonal" color="secondary">当前版本：v{{ upgradeInfo.current_version }}</VChip>
+              <VChip size="small" variant="tonal" :color="upgradeInfo.has_update ? 'success' : 'primary'">GitHub 最新：v{{ upgradeInfo.latest_version }}</VChip>
+              <VChip v-if="upgradeInfo.has_update" size="small" color="warning" variant="flat">发现新版本</VChip>
+              <VChip v-else size="small" color="success" variant="tonal">已是最新版</VChip>
+            </div>
+            <div v-if="upgradeInfo.history?.length" class="mb-3">
+              <div class="text-subtitle-2 mb-2">最近更新记录</div>
+              <div v-for="item in upgradeInfo.history" :key="item.version" class="text-caption mb-1">
+                <strong>{{ item.version }}</strong>：{{ item.note }}
+              </div>
+            </div>
+          </template>
+          <div class="d-flex flex-wrap align-center ga-2 mt-2">
+            <VBtn color="primary" variant="flat" :loading="upgradeInstalling" :disabled="upgradeBusy" @click="runUpgradePlugin">
+              {{ upgradeInfo?.has_update ? `立即升级到 v${upgradeInfo.latest_version}` : '强制重新安装 GitHub 最新版' }}
+            </VBtn>
+            <VBtn variant="tonal" :loading="upgradeBusy" :disabled="upgradeInstalling" @click="checkPluginUpdate">重新检查</VBtn>
+          </div>
+          <div class="text-caption text-medium-emphasis mt-3">升级完成后插件会自动重载；如果界面有更新，请按 Ctrl+Shift+R 刷新浏览器页面。</div>
+        </VCardText>
+      </VCard>
     </VDialog>
     </template>
   </VContainer>
@@ -1109,6 +1191,8 @@ onUnmounted(() => {
 .page-switcher { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; justify-content: space-between; gap: 12px; border-bottom: 1px solid rgba(var(--v-theme-on-surface), .14); padding: 4px 0 12px; background: rgb(var(--v-theme-surface)); }
 .page-switcher-tabs { display: flex; flex-wrap: wrap; gap: 8px; }
 .page-version { flex-shrink: 0; }
+.page-version-clickable { cursor: pointer; transition: transform .15s ease; }
+.page-version-clickable:hover { transform: translateY(-1px); }
 .page-panel { min-height: 0; padding-top: 8px; }
 .active-download-dialog { min-height: min(720px, 78dvh); }
 .history-dialog { width: min(75rem, calc(100vw - 48px)); height: min(84rem, calc(100dvh - 48px)); max-height: calc(100dvh - 48px); }
