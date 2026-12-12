@@ -435,11 +435,9 @@ function applyState(data, syncForms = true) {
     disk_guard_recover_gb: data.disk_guard?.recover_gb || 350,
   }
   pushForm.value = {
-    limit: data.summary?.limit || 20,
-    test_limit: data.summary?.test_limit || 2,
-    max_active_downloads: data.summary?.max_active_downloads || 20,
+    test_limit: data.summary?.test_limit || 5,
+    max_active_downloads: data.summary?.max_active_downloads || 10,
     max_searches: data.summary?.max_searches || 25,
-    push_interval_minutes: data.summary?.push_interval_minutes || 60,
     pt_daily_limit: data.summary?.pt_daily_limit ?? 750,
     min_seeders: data.summary?.min_seeders ?? 10,
     site_ids: data.summary?.site_ids || [],
@@ -1110,7 +1108,7 @@ onUnmounted(() => {
         <VBtn :variant="activePage === 'catalog' ? 'flat' : 'text'" :color="activePage === 'catalog' ? 'primary' : undefined" role="tab" :aria-selected="activePage === 'catalog'" @click="switchPage('catalog')">电影片库</VBtn>
         <VBtn :variant="activePage === 'telegram' ? 'flat' : 'text'" :color="activePage === 'telegram' ? 'primary' : undefined" role="tab" :aria-selected="activePage === 'telegram'" @click="switchPage('telegram')">Telegram 设置</VBtn>
       </div>
-      <VChip size="small" variant="tonal" color="primary" class="page-version page-version-clickable" title="点击检查并升级到 GitHub 最新版" @click="openUpgradeDialog">v{{ summary.plugin_version || '1.0.6' }}</VChip>
+      <VChip size="small" variant="tonal" color="primary" class="page-version page-version-clickable" title="点击检查并升级到 GitHub 最新版" @click="openUpgradeDialog">v{{ summary.plugin_version || '1.0.7' }}</VChip>
     </div>
     <div v-if="activePage === 'random'" class="page-panel" role="tabpanel">
     <div class="status-grid mb-3">
@@ -1191,15 +1189,13 @@ onUnmounted(() => {
 
     <VCard variant="outlined" class="pa-4 mb-0">
       <div class="text-h6 mb-1">推送与下载数量</div>
-      <div class="text-caption text-medium-emphasis mb-3">定时任务按上方所选间隔使用“每轮数量”；“立即运行”使用“立即运行数量”，不受定时推送开关影响。硬盘保护启动后两者均暂停扫描、推荐推送和新增下载，旧下载继续；手动恢复保护后才重新运行。</div>
+      <div class="text-caption text-medium-emphasis mb-3">顶部「定时推送」开关联动“每轮搜索/推送”：按顶部所选间隔执行，搜到即推下载，超出同时下载上限自动进等候候选；24h 搜索达上限会自动关闭「定时推送」保护站点额度。「立即运行」不受定时开关影响。</div>
       <VRow dense class="settings-row push-settings-row">
-        <VCol cols="6" md="3"><VTextField v-model.number="pushForm.limit" label="每轮下载/推送（部）" type="number" :min="1" :max="50" density="compact" /></VCol>
+        <VCol cols="6" md="3"><VTextField v-model.number="pushForm.max_searches" label="每轮搜索/推送（部，默认 25）" type="number" :min="1" :max="200" density="compact" hint="搜索即推送：命中立刻下，满下载上限进等候候选" persistent-hint /></VCol>
         <VCol cols="6" md="3"><VTextField v-model.number="pushForm.test_limit" label="立即运行数量（部）" type="number" :min="1" :max="50" density="compact" /></VCol>
         <VCol cols="6" md="3"><VTextField v-model.number="pushForm.max_active_downloads" label="随机/其他同时下载上限（部）" type="number" :min="1" :max="100" density="compact" /></VCol>
+        <VCol cols="6" md="3"><VTextField v-model.number="pushForm.pt_daily_limit" label="24h 站点搜索上限（默认 750）" type="number" :min="0" :max="5000" density="compact" :hint="`24h 已用 ${summary.pt_used_24h || 0} / ${summary.pt_daily_limit ?? 750} 次；达上限自动关定时推送（0 不限）`" persistent-hint /></VCol>
         <VCol cols="6" md="3"><VTextField v-model.number="pushForm.min_seeders" label="最低做种人数（默认 10）" type="number" :min="0" :max="10000" density="compact" hint="先匹配 MoviePilot 规则，再筛选做种人数；0 为关闭。" persistent-hint /></VCol>
-        <VCol cols="6" md="3"><VTextField v-model.number="pushForm.max_searches" label="每轮最多搜索候选电影（默认 25）" type="number" :min="1" :max="200" density="compact" hint="命中即推下载，超出同时下载上限的自动进入等候候选" persistent-hint /></VCol>
-        <VCol cols="6" md="3"><VTextField v-model.number="pushForm.push_interval_minutes" label="定时推送间隔（分钟，默认 60）" type="number" :min="10" :max="1440" density="compact" hint="可手动输入分钟数（10~1440），默认 60 分钟" persistent-hint /></VCol>
-        <VCol cols="6" md="3"><VTextField v-model.number="pushForm.pt_daily_limit" label="24h 站点搜索上限（默认 750）" type="number" :min="0" :max="5000" density="compact" :hint="`24 小时内已用 ${summary.pt_used_24h || 0} / ${summary.pt_daily_limit ?? 750} 次（0 为不限制）`" persistent-hint /></VCol>
         <VCol cols="12" md="3"><VTextField v-model.number="pushForm.min_score" label="TMDB 最低评分" type="number" :min="0" :max="10" :step="0.1" density="compact" hint="默认 6 分；提高后候选更少但平均质量更高" persistent-hint /></VCol>
         <VCol cols="12" md="3"><VSelect v-model="pushForm.site_ids" :items="summary.site_options || []" item-title="title" item-value="value" label="资源搜索站点（可多选）" multiple chips closable-chips density="compact" hint="读取 MoviePilot 已配置站点" persistent-hint /></VCol>
       </VRow>

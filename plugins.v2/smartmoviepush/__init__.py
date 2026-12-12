@@ -93,7 +93,7 @@ class SmartMoviePush(_PluginBase):
     plugin_name = "智能下载电影资源_惹咪之北"
     plugin_desc = "从新片、近期口碑、经典热门和随机发现中筛选影视资源并推送或自动下载。"
     plugin_icon = "Telegram_A.png"
-    plugin_version = "1.0.6"
+    plugin_version = "1.0.7"
     plugin_author = "kingsnakerrr"
     author_url = "https://github.com/kingsnakerrr"
     plugin_config_prefix = "smartmoviepush_"
@@ -119,7 +119,7 @@ class SmartMoviePush(_PluginBase):
     _onlyonce = False
     _cron = "0 * * * *"
     _push_interval_minutes = 60
-    _limit = 20
+    _limit = 25
     _test_limit = 2
     _site_id = 1
     _site_ids = [1]
@@ -468,9 +468,25 @@ class SmartMoviePush(_PluginBase):
             return
         # 等候项可能因连续无资源而长期留在队列；不能用队列长度阻断整轮
         # 随机扫描，否则即使下载槽位空着，也永远不会寻找新的电影。
+        wall_now = time.time()
+        used_24h = len([s for s in (self.get_data(self._pt_request_log_key) or [])
+                        if isinstance(s, (int, float)) and wall_now - 86400 < s <= wall_now])
+        if self._pt_total_daily_limit > 0 and used_24h >= self._pt_total_daily_limit:
+            if self._auto_push:
+                self._auto_push = False
+                try:
+                    self.update_config(self._current_config())
+                except Exception:
+                    pass
+            self._append_plugin_log(
+                "定时任务",
+                f"24 小时站点查询已达上限（{used_24h}/{self._pt_total_daily_limit}），已自动关闭「定时推送」开关",
+                "warning",
+            )
+            return
         self._retire_exhausted_random_queue()
-        self._append_plugin_log("定时任务", f"到达计划时间，开始筛选；目标 {self._limit} 部")
-        self.run_once(limit=self._limit, test_mode=False)
+        self._append_plugin_log("定时任务", f"到达计划时间，开始搜索/推送；每轮上限 {self._max_searches} 部")
+        self.run_once(limit=self._max_searches, test_mode=False)
 
     @staticmethod
     def _normalize_push_interval(value: Any) -> int:
@@ -2576,7 +2592,7 @@ class SmartMoviePush(_PluginBase):
         if not self._valid_access_token(payload.pop("access_token", "")):
             return {"success": False, "locked": True, "message": "插件未解锁"}
         numeric_rules = {
-            "limit": (1, 50, "每轮数量"),
+            "limit": (1, 200, "每轮数量"),
             "test_limit": (1, 50, "立即运行数量"),
             "max_active_downloads": (1, 100, "随机电影同时下载上限"),
             "max_searches": (1, 200, "每轮搜索候选数"),
@@ -2682,6 +2698,8 @@ class SmartMoviePush(_PluginBase):
             self._max_active_downloads = parsed_numbers["max_active_downloads"]
         if "max_searches" in payload:
             self._max_searches = parsed_numbers["max_searches"]
+            if "limit" not in payload:
+                self._limit = self._max_searches
         if "pt_daily_limit" in payload:
             self._pt_total_daily_limit = parsed_numbers["pt_daily_limit"]
         if "min_seeders" in payload:
@@ -3239,10 +3257,21 @@ class SmartMoviePush(_PluginBase):
             attempts = [stamp for stamp in (self.get_data(self._pt_request_log_key) or [])
                         if isinstance(stamp, (int, float)) and wall_now - 86400 < stamp <= wall_now]
             if self._pt_total_daily_limit > 0 and len(attempts) >= self._pt_total_daily_limit:
+                if self._auto_push:
+                    self._auto_push = False
+                    try:
+                        self.update_config(self._current_config())
+                    except Exception:
+                        pass
+                    self._append_plugin_log(
+                        "定时任务",
+                        f"24 小时站点查询已达上限（{len(attempts)}/{self._pt_total_daily_limit}），已自动关闭「定时推送」开关，预留额度给手动搜索",
+                        "warning",
+                    )
                 wait_minutes = max(1, math.ceil((attempts[0] + 86400 - wall_now) / 60))
                 raise PTSearchUnavailable(
-                    f"插件 24 小时站点查询已达安全上限（{self._pt_total_daily_limit} 次），"
-                    f"预留额度给手动搜索，约 {wait_minutes} 分钟后自动恢复"
+                    f"插件 24 小时站点查询已达上限（{len(attempts)}/{self._pt_total_daily_limit} 次），"
+                    f"已自动关闭定时推送；约 {wait_minutes} 分钟后额度释放"
                 )
             annual_attempts = []
             if purpose == "annual":
