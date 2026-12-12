@@ -93,7 +93,7 @@ class SmartMoviePush(_PluginBase):
     plugin_name = "智能下载电影资源_惹咪之北"
     plugin_desc = "从新片、近期口碑、经典热门和随机发现中筛选影视资源并推送或自动下载。"
     plugin_icon = "Telegram_A.png"
-    plugin_version = "1.0.4"
+    plugin_version = "1.0.5"
     plugin_author = "kingsnakerrr"
     author_url = "https://github.com/kingsnakerrr"
     plugin_config_prefix = "smartmoviepush_"
@@ -131,7 +131,7 @@ class SmartMoviePush(_PluginBase):
     _min_score = 6.0
     _min_votes = 100
     _max_active_downloads = 20
-    _max_searches = 80
+    _max_searches = 25
     _min_seeders = 10
     # 0.9.79：随机池改为按年份/排序分区轮转，可覆盖整个 TMDB 电影库，而不再只抽样固定页面。
     _all_library_enabled = True
@@ -200,6 +200,7 @@ class SmartMoviePush(_PluginBase):
     _pt_annual_request_log_key = "mteam_annual_attempts_24h"
     _pt_cooldown_key = "mteam_cooldown_until"
     _pt_annual_daily_limit = 300
+    _pt_total_daily_limit = 750
     _pt_next_request_at = 0.0
     _pt_cooldown_until = 0.0
     _monthly_tasks_lock = threading.RLock()
@@ -252,7 +253,7 @@ class SmartMoviePush(_PluginBase):
         self._min_score = max(0.0, float(config.get("min_score", 6.0)))
         self._min_votes = max(0, int(config.get("min_votes", 100)))
         self._max_active_downloads = max(1, min(int(config.get("max_active_downloads") or 20), 100))
-        self._max_searches = max(20, min(int(config.get("max_searches") or 80), 200))
+        self._max_searches = max(1, min(int(config.get("max_searches") or 25), 200))
         try:
             self._min_seeders = max(0, min(int(config.get("min_seeders", 10)), 10000))
         except (TypeError, ValueError):
@@ -474,7 +475,7 @@ class SmartMoviePush(_PluginBase):
             interval = int(value or 60)
         except (TypeError, ValueError):
             interval = 60
-        return interval if interval in {30, 60, 120, 180, 240, 300} else 60
+        return max(10, min(interval, 1440))
 
     @staticmethod
     def _interval_from_cron(value: Any) -> int:
@@ -659,7 +660,7 @@ class SmartMoviePush(_PluginBase):
             "min_score": 6.0,
             "min_votes": 100,
             "max_active_downloads": 20,
-            "max_searches": 80,
+            "max_searches": 25,
             "min_seeders": 10,
             "all_library_enabled": True,
             "all_library_start_year": 1950,
@@ -2558,7 +2559,7 @@ class SmartMoviePush(_PluginBase):
             "limit": (1, 50, "每轮数量"),
             "test_limit": (1, 50, "立即运行数量"),
             "max_active_downloads": (1, 100, "随机电影同时下载上限"),
-            "max_searches": (20, 200, "每轮搜索候选数"),
+            "max_searches": (1, 200, "每轮搜索候选数"),
             "min_seeders": (0, 10000, "种子最低做种人数"),
             "annual_dispatch_count": (1, 50, "年度每分钟最多新增数量"),
             "annual_max_active_downloads": (1, 50, "年度同时下载上限"),
@@ -3214,6 +3215,12 @@ class SmartMoviePush(_PluginBase):
             # 真实站点限流由接口返回处理；年度后台单独限制其消耗。
             attempts = [stamp for stamp in (self.get_data(self._pt_request_log_key) or [])
                         if isinstance(stamp, (int, float)) and wall_now - 86400 < stamp <= wall_now]
+            if len(attempts) >= self._pt_total_daily_limit:
+                wait_minutes = max(1, math.ceil((attempts[0] + 86400 - wall_now) / 60))
+                raise PTSearchUnavailable(
+                    f"插件 24 小时站点查询已达安全上限（{self._pt_total_daily_limit} 次），"
+                    f"预留额度给手动搜索，约 {wait_minutes} 分钟后自动恢复"
+                )
             annual_attempts = []
             if purpose == "annual":
                 annual_attempts = [stamp for stamp in (self.get_data(self._pt_annual_request_log_key) or [])
@@ -4236,18 +4243,41 @@ class SmartMoviePush(_PluginBase):
         return value if isinstance(value, list) else []
 
     def _retire_exhausted_random_queue(self) -> int:
-        """连续三次无匹配资源的随机片退出补位队列，交由失败冷却表定期重试。"""
+        """连续两次无匹配资源的随机片退出补位队列，移入随机无资源卡片列表。"""
         with self._queue_lock:
             queue = self._load_download_queue()
-            retained = [item for item in queue if not (
-                item.get("source") == "random"
-                and int(item.get("resource_misses") or 0) >= 3
+            exhausted = [item for item in queue if (
+                item.get("source") != "annual"
+                and int(item.get("resource_misses") or 0) >= 2
             )]
-            removed = len(queue) - len(retained)
+            retained = [item for item in queue if item not in exhausted]
+            removed = len(exhausted)
             if removed:
                 self.save_data(self._download_queue_key, retained)
+                legacy = self._load_no_resource()
+                existing_ids = {str(r.get("tmdb_id")) for r in legacy if isinstance(r, dict)}
+                now_iso = datetime.now().isoformat(timespec="seconds")
+                for item in exhausted:
+                    tid = str(item.get("tmdb_id") or "")
+                    if tid and tid not in existing_ids:
+                        legacy.append({
+                            "key": item.get("key") or f"tmdb:{tid}",
+                            "tmdb_id": int(item["tmdb_id"]),
+                            "kind": miss_policy.NO_RELEASE,
+                            "checked_at": item.get("last_resource_check") or now_iso,
+                            "last_resource_check": item.get("last_resource_check") or now_iso,
+                            "scope": self._scan_scope(),
+                            "age_days": 3650,
+                            "misses": int(item.get("resource_misses") or 2),
+                            "resource_misses": int(item.get("resource_misses") or 2),
+                            "title": str(item.get("title") or ""),
+                            "reason": str(item.get("last_error") or "所选站点中没有符合规则的资源"),
+                            "source": item.get("source") or "random",
+                        })
+                        existing_ids.add(tid)
+                self._save_no_resource(legacy)
                 self._append_plugin_log(
-                    "随机下载", f"{removed} 部连续三次无资源的电影已退出等候队列；冷却到期后可重新搜索")
+                    "随机下载", f"{removed} 部连续两次无资源的电影已移入随机无资源列表")
             return removed
 
     def _load_no_resource(self) -> List[dict]:
@@ -4282,7 +4312,8 @@ class SmartMoviePush(_PluginBase):
         self.save_data(self._no_resource_key, (records or [])[-2000:])
 
     def _record_search_miss(self, media: MediaInfo, source: str, kind: str,
-                            detail: str = "") -> dict:
+                            detail: str = "", add_to_no_resource_card: bool = True,
+                            item_key: str = "") -> dict:
         """把一次搜索失败写入冷却表（按 TMDB ID 去重更新）。"""
         with self._queue_lock:
             records = [item for item in (self.get_data(self._search_misses_key) or [])
@@ -4293,10 +4324,11 @@ class SmartMoviePush(_PluginBase):
             misses = int((previous or {}).get("misses") or 0) + 1
             released = self._release_date(media)
             age_days = max(0, (datetime.now().date() - released).days) if released else 3650
+            checked_at = datetime.now().isoformat(timespec="seconds")
             record = miss_policy.MissRecord(
                 tmdb_id=int(media.tmdb_id),
                 kind=kind,
-                checked_at=datetime.now().isoformat(timespec="seconds"),
+                checked_at=checked_at,
                 scope=self._scan_scope(),
                 age_days=age_days,
                 misses=misses,
@@ -4304,14 +4336,18 @@ class SmartMoviePush(_PluginBase):
                 reason=detail[:300],
                 source=source,
             ).to_dict()
+            record["key"] = item_key or f"tmdb:{int(media.tmdb_id)}"
+            record["resource_misses"] = misses
+            record["last_resource_check"] = checked_at
             records.append(record)
             self.save_data(self._search_misses_key, records[-2000:])
-        # 保持 no_resource_movies 兼容：UI 与旧版本读取同一份数据
-        with self._queue_lock:
-            legacy = [item for item in self._load_no_resource()
-                      if str(item.get("tmdb_id")) != str(media.tmdb_id)]
-            legacy.append(record)
-            self._save_no_resource(legacy)
+        # 仅在达到入卡条件（如连续 2 次无资源或随机直扫）时写入无资源卡片列表
+        if add_to_no_resource_card:
+            with self._queue_lock:
+                legacy = [item for item in self._load_no_resource()
+                          if str(item.get("tmdb_id")) != str(media.tmdb_id)]
+                legacy.append(record)
+                self._save_no_resource(legacy)
         return record
 
     def _clear_search_miss(self, tmdb_id: Any) -> None:
@@ -5345,29 +5381,23 @@ class SmartMoviePush(_PluginBase):
             # 下一分钟继续，既能快速换片，也不会对 PT 站造成突发查询。
             queue_started_at = time.monotonic()
             queue_attempts = 0
-            # 有多个空位时适当加快换片补位；仍限制每分钟最多检查 4 个候选，
-            # 避免一次把整条队列搜完而触发站点频率限制。
+            # 加快换片补位速度：提高单轮候选查询预算与时间窗，并严格拆分新队列与无资源复查两条通道。
             queue_attempt_budget = max(2, min(4, annual_slots + non_annual_slots))
             queue_runtime_budget = 110.0
-            # 两类候选交替检查，避免大量年度候选先耗光站点额度，随机空位一直得不到搜索机会。
-            # 有空位时先覆盖从未搜过的年度候选，避免前排已搜空影片反复耗尽每日额度。
-            # Python 的稳定排序保留同一重试轮次内的原有入队顺序。
-            annual_candidates = sorted(
-                (item for item in queue if item.get("source") == "annual"),
-                key=lambda row: int(row.get("resource_misses") or 0),
+            # 通道 1（高优先级）：从未搜过的新加入等候下载任务（resource_misses == 0）
+            # 通道 2（低优先级）：已无资源 1 次、等待第 2 次复查的任务（resource_misses > 0）
+            # 两者完全隔离排序，确保无资源复查绝不插队、不影响新加入的等候下载。
+            annual_fresh = [item for item in queue if item.get("source") == "annual" and int(item.get("resource_misses") or 0) == 0]
+            annual_recheck = sorted(
+                (item for item in queue if item.get("source") == "annual" and int(item.get("resource_misses") or 0) > 0),
+                key=lambda row: (int(row.get("resource_misses") or 0), str(row.get("last_resource_check") or "")),
             )
-            # 随机队列也优先处理从未失败或失败次数较少的候选。旧逻辑严格按
-            # 入队顺序，会让前排已经连续无资源的影片每轮反复占满查询预算，
-            # 后方已知有资源的影片长期得不到提交，表现为“只有一部在下载”。
-            random_candidates = sorted(
-                (item for item in queue if item.get("source") != "annual"),
-                key=lambda row: (
-                    int(row.get("resource_misses") or 0),
-                    str(row.get("last_resource_check") or ""),
-                ),
+            random_fresh = [item for item in queue if item.get("source") != "annual" and int(item.get("resource_misses") or 0) == 0]
+            random_recheck = sorted(
+                (item for item in queue if item.get("source") != "annual" and int(item.get("resource_misses") or 0) > 0),
+                key=lambda row: (int(row.get("resource_misses") or 0), str(row.get("last_resource_check") or "")),
             )
-            # 队列也必须遵守扫描阶段写下的影片级冷却。否则已经确认无资源的
-            # 影片每 30 分钟被重搜，轻易耗尽馒头的真实接口额度。
+            # 队列也必须遵守扫描阶段写下的影片级冷却。
             miss_scope = self._scan_scope()
             blocked_misses = {
                 str(row.get("tmdb_id")): row
@@ -5376,9 +5406,22 @@ class SmartMoviePush(_PluginBase):
             }
             annual_first = self.get_data(self._queue_annual_first_key) is not False
             self.save_data(self._queue_annual_first_key, not annual_first)
-            ordered = interleave_candidates(annual_candidates, random_candidates, annual_first)
+            fresh_ordered = interleave_candidates(annual_fresh, random_fresh, annual_first)
+            recheck_ordered = interleave_candidates(annual_recheck, random_recheck, annual_first)
+            # 若存在待处理的新加入随机等候任务，则本轮先专注跑新任务，避免被无资源复查抢占时间窗
+            has_pending_fresh_random = any(
+                str(row.get("tmdb_id") or "") not in blocked_misses for row in random_fresh
+            )
+            ordered = fresh_ordered + recheck_ordered
+            recheck_attempts = 0
             # 只处理本次进入函数时已有的项目，失败项留到下一分钟，防止同轮反复重试。
             for item in ordered:
+                is_recheck_item = int(item.get("resource_misses") or 0) > 0
+                if is_recheck_item:
+                    if not item.get("source") == "annual" and has_pending_fresh_random and queue_attempts > 0:
+                        break
+                    if recheck_attempts >= 2:
+                        continue
                 if (queue_attempts >= queue_attempt_budget
                         or time.monotonic() - queue_started_at >= queue_runtime_budget):
                     logger.info(
@@ -5398,7 +5441,8 @@ class SmartMoviePush(_PluginBase):
                 if item.get("last_resource_check"):
                     try:
                         checked = datetime.fromisoformat(str(item["last_resource_check"]))
-                        if datetime.now(tz=checked.tzinfo) - checked < timedelta(minutes=self._push_interval_minutes):
+                        min_gap = min(int(self._push_interval_minutes or 30), 20)
+                        if datetime.now(tz=checked.tzinfo) - checked < timedelta(minutes=min_gap):
                             continue
                     except (TypeError, ValueError, OverflowError):
                         pass
@@ -5416,6 +5460,8 @@ class SmartMoviePush(_PluginBase):
                 if not any(row.get("key") == item.get("key") for row in remaining):
                     continue
                 queue_attempts += 1
+                if is_recheck_item:
+                    recheck_attempts += 1
                 if is_annual:
                     annual_attempts += 1
                 try:
@@ -5443,6 +5489,7 @@ class SmartMoviePush(_PluginBase):
                         # 冷却而不是永久封存：类型由搜索阶段返回，过期后自动重试。
                         miss_kind = outcome.kind or miss_policy.NO_RELEASE
                         miss_detail = outcome.detail or "所选站点中没有符合规则的资源"
+                        should_move_to_card = (not is_annual) and current["resource_misses"] >= 2
                         miss = self._record_search_miss(
                             SimpleNamespace(tmdb_id=int(item["tmdb_id"]),
                                             title=str(current.get("title") or ""),
@@ -5452,15 +5499,17 @@ class SmartMoviePush(_PluginBase):
                             "annual" if is_annual else "random",
                             miss_kind,
                             miss_detail,
+                            add_to_no_resource_card=should_move_to_card or is_annual,
+                            item_key=str(current.get("key") or ""),
                         )
                         self._append_plugin_log(
                             "年度下载" if is_annual else "资源查询",
-                            f"{current.get('title')} 未找到资源（第 {miss['misses']} 次），"
+                            f"{current.get('title')} 未找到资源（第 {current['resource_misses']}/2 次），"
                             f"冷却 {miss_policy.ttl(miss['kind'], miss['age_days'], miss['misses'])} 后重试")
-                        if not is_annual and current["resource_misses"] >= 3:
+                        if should_move_to_card:
                             remaining = [row for row in remaining if row.get("key") != item.get("key")]
                             self._append_plugin_log(
-                                "随机下载", f"{current.get('title')} 连续三次无资源，已退出等候队列；冷却到期后可重新搜索")
+                                "随机下载", f"{current.get('title')} 连续两次无资源，已移入随机无资源列表")
                         self.save_data(self._download_queue_key, remaining)
                         continue
                     media = context.media_info
@@ -6898,7 +6947,7 @@ class SmartMoviePush(_PluginBase):
             # 丢掉已经命中的结果，前端也会长时间只看到少量旧候选。
             # 现在每命中一部就立即提交（有空位）或写入等候队列（无空位），
             # 并立即持久化。手动测试和年度任务仍保留原来的批处理语义。
-            stream_auto = bool(auto_mode and not test_mode and not month_task)
+            stream_auto = bool(auto_mode and not month_task)
             stream_handled_ids = set()
             stream_sent = 0
             stream_submitted = 0

@@ -52,6 +52,7 @@ const dialogOpen = computed({
   set: value => { if (!value) dialog.value = '' },
 })
 const queueSearch = ref('')
+const queueFilter = ref('pending')
 const noResourceSearch = ref('')
 const noResourceSelected = ref([])
 const historySearch = ref('')
@@ -261,6 +262,10 @@ function openActive(source = 'all') {
 function openQueue(source = 'all') {
   dialogSource.value = source
   queueSearch.value = ''
+  const srcItems = source === 'annual' ? annualQueueItems.value : source === 'non_annual' ? nonAnnualQueueItems.value : (state.value.queue || [])
+  const hasPending = srcItems.some(item => Number(item.resource_misses || 0) === 0)
+  const hasNoRes = srcItems.some(item => Number(item.resource_misses || 0) > 0)
+  queueFilter.value = hasPending ? 'pending' : (hasNoRes ? 'no_resource' : 'all')
   dialog.value = 'queue'
   loadStatus(true)
 }
@@ -399,7 +404,7 @@ const state = ref({
 })
 const telegramForm = ref({ telegram_enabled: false, source: '', admins_override: '', chat_id_override: '' })
 const diskForm = ref({ disk_guard_enabled: false, disk_guard_path: '/home', disk_guard_threshold_gb: 300, disk_guard_recover_gb: 350 })
-const pushForm = ref({ limit: 20, test_limit: 2, max_active_downloads: 20, max_searches: 80, min_seeders: 10, site_ids: [], min_score: 6 })
+const pushForm = ref({ limit: 25, test_limit: 5, max_active_downloads: 10, max_searches: 25, push_interval_minutes: 60, min_seeders: 10, site_ids: [], min_score: 6 })
 const controlForm = ref({ enabled: false, auto_push: false, auto_download: false, random_download_enabled: false, push_interval_minutes: 60 })
 const annualDispatchForm = ref({ annual_dispatch_count: 5, annual_max_active_downloads: 5 })
 const intervalItems = [30, 60, 120, 180, 240, 300].map(value => ({ title: `${value} 分钟`, value }))
@@ -431,7 +436,8 @@ function applyState(data, syncForms = true) {
     limit: data.summary?.limit || 20,
     test_limit: data.summary?.test_limit || 2,
     max_active_downloads: data.summary?.max_active_downloads || 20,
-    max_searches: data.summary?.max_searches || 80,
+    max_searches: data.summary?.max_searches || 25,
+    push_interval_minutes: data.summary?.push_interval_minutes || 60,
     min_seeders: data.summary?.min_seeders ?? 10,
     site_ids: data.summary?.site_ids || [],
     min_score: data.summary?.min_score ?? 6,
@@ -913,7 +919,10 @@ const nonAnnualActiveItems = computed(() => (summary.value.active_download_items
 const annualQueueItems = computed(() => (state.value.queue || []).filter(item => item.source === 'annual'))
 const nonAnnualQueueItems = computed(() => (state.value.queue || []).filter(item => item.source !== 'annual'))
 const visibleActiveItems = computed(() => dialogSource.value === 'annual' ? annualActiveItems.value : dialogSource.value === 'non_annual' ? nonAnnualActiveItems.value : (summary.value.active_download_items || []))
-const visibleQueueItems = computed(() => dialogSource.value === 'annual' ? annualQueueItems.value : dialogSource.value === 'non_annual' ? nonAnnualQueueItems.value : (state.value.queue || []))
+const baseQueueItems = computed(() => dialogSource.value === 'annual' ? annualQueueItems.value : dialogSource.value === 'non_annual' ? nonAnnualQueueItems.value : (state.value.queue || []))
+const pendingQueueItems = computed(() => baseQueueItems.value.filter(item => Number(item.resource_misses || 0) === 0))
+const noResourceQueueItems = computed(() => baseQueueItems.value.filter(item => Number(item.resource_misses || 0) > 0))
+const visibleQueueItems = computed(() => queueFilter.value === 'pending' ? pendingQueueItems.value : queueFilter.value === 'no_resource' ? noResourceQueueItems.value : baseQueueItems.value)
 const annualNoResourceItems = computed(() => (state.value.no_resource || []).filter(item => item.source === 'annual'))
 const nonAnnualNoResourceItems = computed(() => (state.value.no_resource || []).filter(item => item.source !== 'annual'))
 const visibleNoResourceItems = computed(() => dialogSource.value === 'annual' ? annualNoResourceItems.value : dialogSource.value === 'non_annual' ? nonAnnualNoResourceItems.value : (state.value.no_resource || []))
@@ -1092,7 +1101,7 @@ onUnmounted(() => {
         <VBtn :variant="activePage === 'catalog' ? 'flat' : 'text'" :color="activePage === 'catalog' ? 'primary' : undefined" role="tab" :aria-selected="activePage === 'catalog'" @click="switchPage('catalog')">电影片库</VBtn>
         <VBtn :variant="activePage === 'telegram' ? 'flat' : 'text'" :color="activePage === 'telegram' ? 'primary' : undefined" role="tab" :aria-selected="activePage === 'telegram'" @click="switchPage('telegram')">Telegram 设置</VBtn>
       </div>
-      <VChip size="small" variant="tonal" color="primary" class="page-version page-version-clickable" title="点击检查并升级到 GitHub 最新版" @click="openUpgradeDialog">v{{ summary.plugin_version || '1.0.4' }}</VChip>
+      <VChip size="small" variant="tonal" color="primary" class="page-version page-version-clickable" title="点击检查并升级到 GitHub 最新版" @click="openUpgradeDialog">v{{ summary.plugin_version || '1.0.5' }}</VChip>
     </div>
     <div v-if="activePage === 'random'" class="page-panel" role="tabpanel">
     <div class="status-grid mb-3">
@@ -1174,7 +1183,8 @@ onUnmounted(() => {
         <VCol cols="6" md="3"><VTextField v-model.number="pushForm.test_limit" label="立即运行数量（部）" type="number" :min="1" :max="50" density="compact" /></VCol>
         <VCol cols="6" md="3"><VTextField v-model.number="pushForm.max_active_downloads" label="随机/其他同时下载上限（部）" type="number" :min="1" :max="100" density="compact" /></VCol>
         <VCol cols="6" md="3"><VTextField v-model.number="pushForm.min_seeders" label="最低做种人数（默认 10）" type="number" :min="0" :max="10000" density="compact" hint="先匹配 MoviePilot 规则，再筛选做种人数；0 为关闭。" persistent-hint /></VCol>
-        <VCol cols="6" md="3"><VTextField v-model.number="pushForm.max_searches" label="每轮最多搜索候选电影" type="number" :min="20" :max="200" density="compact" hint="每部候选会同时搜索下面选中的全部站点" persistent-hint /></VCol>
+        <VCol cols="6" md="3"><VTextField v-model.number="pushForm.max_searches" label="每轮最多搜索候选电影（默认 25）" type="number" :min="1" :max="200" density="compact" hint="命中即推下载，超出同时下载上限的自动进入等候候选" persistent-hint /></VCol>
+        <VCol cols="6" md="3"><VTextField v-model.number="pushForm.push_interval_minutes" label="定时推送间隔（分钟，默认 60）" type="number" :min="10" :max="1440" density="compact" hint="可手动输入分钟数（10~1440），默认 60 分钟" persistent-hint /></VCol>
         <VCol cols="12" md="3"><VTextField v-model.number="pushForm.min_score" label="TMDB 最低评分" type="number" :min="0" :max="10" :step="0.1" density="compact" hint="默认 6 分；提高后候选更少但平均质量更高" persistent-hint /></VCol>
         <VCol cols="12" md="3"><VSelect v-model="pushForm.site_ids" :items="summary.site_options || []" item-title="title" item-value="value" label="资源搜索站点（可多选）" multiple chips closable-chips density="compact" hint="读取 MoviePilot 已配置站点" persistent-hint /></VCol>
       </VRow>
@@ -1304,7 +1314,15 @@ onUnmounted(() => {
           <div class="text-caption text-medium-emphasis mt-3">每 5 秒自动刷新。</div>
         </VCardText>
       </VCard>
-      <VCard v-else-if="dialog === 'queue'" :title="dialogSource === 'annual' ? '年度待下载候选' : dialogSource === 'non_annual' ? '随机/其他等候下载' : '全部等候下载'">
+      <VCard v-else-if="dialog === 'queue'">
+        <VCardTitle class="d-flex flex-wrap align-center ga-3 pe-12 pt-4 pb-2">
+          <span>{{ dialogSource === 'annual' ? '年度待下载候选' : dialogSource === 'non_annual' ? '随机/其他等候下载' : '全部等候下载' }}</span>
+          <div class="d-flex align-center ga-1">
+            <VBtn size="small" :variant="queueFilter === 'pending' ? 'flat' : 'tonal'" :color="queueFilter === 'pending' ? 'primary' : 'secondary'" @click="queueFilter = 'pending'">排队等候 ({{ pendingQueueItems.length }})</VBtn>
+            <VBtn size="small" :variant="queueFilter === 'no_resource' ? 'flat' : 'tonal'" :color="queueFilter === 'no_resource' ? 'warning' : 'secondary'" @click="queueFilter = 'no_resource'">无资源 ({{ noResourceQueueItems.length }})</VBtn>
+            <VBtn size="small" :variant="queueFilter === 'all' ? 'flat' : 'tonal'" :color="queueFilter === 'all' ? 'info' : 'secondary'" @click="queueFilter = 'all'">全部 ({{ baseQueueItems.length }})</VBtn>
+          </div>
+        </VCardTitle>
         <VDialogCloseBtn @click="dialog = ''" />
         <VCardText>
           <VAlert v-if="state.active_search" type="info" variant="tonal" density="compact" class="mb-3">
@@ -1317,7 +1335,7 @@ onUnmounted(() => {
                 🔍 正在搜索 {{ state.active_search.sites }}…
               </VChip>
               <VChip v-else-if="Number(item.resource_misses || 0) > 0" size="small" color="warning" variant="tonal" :title="item.last_error || ''">
-                无资源 ({{ item.resource_misses }}/3) · 冷却中
+                无资源 ({{ item.resource_misses }}/2) · 冷却中
               </VChip>
               <VChip v-else-if="item.last_error" size="small" color="error" variant="tonal" :title="item.last_error">
                 {{ String(item.last_error).slice(0, 18) }}
@@ -1332,7 +1350,7 @@ onUnmounted(() => {
       <VCard v-else-if="dialog === 'no_resource'" :title="dialogSource === 'annual' ? '年度无资源' : dialogSource === 'non_annual' ? '随机无资源' : '全部无资源电影'">
         <VDialogCloseBtn @click="dialog = ''" />
         <VCardText>
-          <VAlert type="info" variant="tonal" density="compact" class="mb-3">连续 3 次没有符合 MoviePilot 规则的资源后移到这里，不再占用等候队列。重查沿用站点搜索间隔与安全额度；找到资源后加入原来源的等候下载队列。</VAlert>
+          <VAlert type="info" variant="tonal" density="compact" class="mb-3">连续 2 次没有符合 MoviePilot 规则的资源后移到这里，不再占用等候队列。重查沿用站点搜索间隔与安全额度；找到资源后加入原来源的等候下载队列。</VAlert>
           <VAlert v-if="state.resource_recheck?.running || state.resource_recheck?.message" :type="state.resource_recheck?.running ? 'info' : 'success'" variant="tonal" density="compact" class="mb-3">{{ state.resource_recheck?.message }}（已查 {{ state.resource_recheck?.done || 0 }}/{{ state.resource_recheck?.total || 0 }}，找到 {{ state.resource_recheck?.found || 0 }}）</VAlert>
           <div class="d-flex flex-wrap ga-2 mb-3">
             <VTextField v-model="noResourceSearch" label="搜索影片" prepend-inner-icon="mdi-magnify" clearable hide-details style="min-width: 220px" />

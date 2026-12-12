@@ -31,7 +31,7 @@ FILTERED_TTL_MINUTES = 45.0           # 有资源但被规则过滤：只短暂�
 TRANSIENT_TTL_MINUTES = 10.0          # 限流/超时：很快重试
 
 # 允许"连续命中同一结果"的次数上限，超过后延长冷却，避免反复消耗站点额度。
-MAX_REPEAT_MISSES = 3
+MAX_REPEAT_MISSES = 2
 
 
 @dataclass
@@ -78,10 +78,15 @@ def ttl(kind: str, age_days: int, misses: int = 1) -> timedelta:
     """返回该失败记录的有效冷却时间。"""
     misses = max(1, int(misses or 1))
     if kind == FILTERED:
-        # 反复被同一规则拒绝，说明规则与片源长期不匹配，逐步延长但不超过 6 小时。
+        # 首次被规则过滤：15 分钟后快速复查第 2 次；2 次后逐步延长。
+        if misses == 1:
+            return timedelta(minutes=15)
         return timedelta(minutes=min(FILTERED_TTL_MINUTES * (1.5 ** (misses - 1)), 360))
     if kind == TRANSIENT:
         return timedelta(minutes=TRANSIENT_TTL_MINUTES)
+    # 首次无资源：短冷却 20 分钟后进行第 2 次复查；连续 2 次无资源后移入无资源卡片并按片龄长冷却。
+    if misses == 1:
+        return timedelta(minutes=20)
     age = max(0, int(age_days or 0))
     if age < 30:
         base = NO_RELEASE_TTL_HOURS_RECENT
