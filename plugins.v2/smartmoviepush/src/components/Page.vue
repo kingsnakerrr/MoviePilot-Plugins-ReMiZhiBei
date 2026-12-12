@@ -1136,7 +1136,7 @@ onUnmounted(() => {
         <VBtn :variant="activePage === 'catalog' ? 'flat' : 'text'" :color="activePage === 'catalog' ? 'primary' : undefined" role="tab" :aria-selected="activePage === 'catalog'" @click="switchPage('catalog')">电影片库</VBtn>
         <VBtn :variant="activePage === 'telegram' ? 'flat' : 'text'" :color="activePage === 'telegram' ? 'primary' : undefined" role="tab" :aria-selected="activePage === 'telegram'" @click="switchPage('telegram')">Telegram 设置</VBtn>
       </div>
-      <VChip size="small" variant="tonal" color="primary" class="page-version page-version-clickable" title="点击检查并升级到 GitHub 最新版" @click="openUpgradeDialog">v{{ summary.plugin_version || '1.0.9' }}</VChip>
+      <VChip size="small" variant="tonal" color="primary" class="page-version page-version-clickable" title="点击检查并升级到 GitHub 最新版" @click="openUpgradeDialog">v{{ summary.plugin_version || '1.0.10' }}</VChip>
     </div>
     <div v-if="activePage === 'random'" class="page-panel" role="tabpanel">
     <div class="status-grid mb-3">
@@ -1222,7 +1222,7 @@ onUnmounted(() => {
         <VCol cols="6" md="3"><VTextField v-model.number="pushForm.max_searches" label="每轮搜索/推送（部，默认 25）" type="number" :min="1" :max="200" density="compact" hint="搜索即推送：命中立刻下，满下载上限进等候候选" persistent-hint /></VCol>
         <VCol cols="6" md="3"><VTextField v-model.number="pushForm.test_limit" label="立即运行数量（部）" type="number" :min="1" :max="50" density="compact" /></VCol>
         <VCol cols="6" md="3"><VTextField v-model.number="pushForm.max_active_downloads" label="随机/其他同时下载上限（部）" type="number" :min="1" :max="100" density="compact" /></VCol>
-        <VCol cols="6" md="3"><VTextField v-model.number="pushForm.pt_daily_limit" label="24h 站点搜索上限（默认 750）" type="number" :min="0" :max="5000" density="compact" :hint="`24h 已用 ${summary.pt_used_24h || 0} / ${summary.pt_daily_limit ?? 750} 次；达上限自动关定时推送（0 不限）`" persistent-hint /></VCol>
+        <VCol cols="6" md="3"><VTextField v-model.number="pushForm.pt_daily_limit" label="24h 站点搜索上限（默认 750）" type="number" :min="0" :max="5000" density="compact" :hint="summary.pt_recover_at ? `24h 已用 ${summary.pt_used_24h || 0} / ${summary.pt_daily_limit ?? 750} 次（已达上限，预计 ${summary.pt_recover_at} 恢复，恢复后自动测通并推 TG）` : `24h 已用 ${summary.pt_used_24h || 0} / ${summary.pt_daily_limit ?? 750} 次；达上限自动关定时推送（0 不限）`" persistent-hint /></VCol>
         <VCol cols="6" md="3"><VTextField v-model.number="pushForm.min_seeders" label="最低做种人数（默认 10）" type="number" :min="0" :max="10000" density="compact" hint="先匹配 MoviePilot 规则，再筛选做种人数；0 为关闭。" persistent-hint /></VCol>
         <VCol cols="6" md="3"><VTextField v-model.number="pushForm.min_score" label="TMDB 最低评分" type="number" :min="0" :max="10" :step="0.1" density="compact" hint="默认 6 分；提高后候选更少但平均质量更高" persistent-hint /></VCol>
         <VCol cols="6" md="3"><VTextField v-model.number="pushForm.min_votes" label="TMDB 最低评价人数（默认 100）" type="number" :min="0" :max="100000" density="compact" hint="0 为不限制；应用于随机下载全部分组" persistent-hint /></VCol>

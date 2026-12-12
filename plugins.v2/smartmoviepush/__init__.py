@@ -93,7 +93,7 @@ class SmartMoviePush(_PluginBase):
     plugin_name = "智能下载电影资源_惹咪之北"
     plugin_desc = "从新片、近期口碑、经典热门和随机发现中筛选影视资源并推送或自动下载。"
     plugin_icon = "Telegram_A.png"
-    plugin_version = "1.0.9"
+    plugin_version = "1.0.10"
     plugin_author = "kingsnakerrr"
     author_url = "https://github.com/kingsnakerrr"
     plugin_config_prefix = "smartmoviepush_"
@@ -199,6 +199,7 @@ class SmartMoviePush(_PluginBase):
     _pt_request_log_key = "mteam_search_attempts_24h"
     _pt_annual_request_log_key = "mteam_annual_attempts_24h"
     _pt_cooldown_key = "mteam_cooldown_until"
+    _pt_limit_paused_key = "mteam_daily_limit_paused"
     _pt_annual_daily_limit = 300
     _pt_total_daily_limit = 750
     _pt_next_request_at = 0.0
@@ -456,6 +457,12 @@ class SmartMoviePush(_PluginBase):
                 "trigger": CronTrigger.from_crontab("30 4 * * 0", timezone=settings.TZ),
                 "func": self.sync_catalog_recent_job,
             },
+            {
+                "id": "SmartMoviePushQuotaRecoveryCheck",
+                "name": "检测馒头24h额度恢复并推送TG通知",
+                "trigger": CronTrigger.from_crontab("*/10 * * * *", timezone=settings.TZ),
+                "func": self.check_pt_quota_recovery_job,
+            },
         ]
 
     def scheduled_run(self):
@@ -484,9 +491,11 @@ class SmartMoviePush(_PluginBase):
                     self.update_config(self._current_config())
                 except Exception:
                     pass
+            recover_at = self._pt_quota_status()["recover_at"]
+            self._mark_pt_limit_paused(used_24h, self._pt_total_daily_limit, recover_at)
             self._append_plugin_log(
                 "定时任务",
-                f"24 小时站点查询已达上限（{used_24h}/{self._pt_total_daily_limit}），已自动关闭「定时推送」开关",
+                f"24 小时站点查询已达上限（{used_24h}/{self._pt_total_daily_limit}），已自动关闭「定时推送」开关（预计 {recover_at or '稍后'} 恢复）",
                 "warning",
             )
             return
@@ -501,6 +510,100 @@ class SmartMoviePush(_PluginBase):
         except (TypeError, ValueError):
             interval = 60
         return max(10, min(interval, 1440))
+
+    def _pt_quota_status(self) -> dict:
+        wall_now = time.time()
+        attempts = sorted(
+            s for s in (self.get_data(self._pt_request_log_key) or [])
+            if isinstance(s, (int, float)) and wall_now - 86400 < s <= wall_now
+        )
+        limit = int(self._pt_total_daily_limit or 0)
+        used = len(attempts)
+        recover_at = ""
+        if limit > 0 and used >= limit:
+            # 第 (used - limit) 条最老记录满 24h 滚出窗口时，used 会降到 limit - 1
+            release_idx = min(used - limit, len(attempts) - 1)
+            recover_ts = attempts[release_idx] + 86400
+            recover_at = datetime.fromtimestamp(recover_ts).strftime("%m-%d %H:%M")
+        return {"used": used, "limit": limit, "reached": bool(limit > 0 and used >= limit), "recover_at": recover_at}
+
+    def _mark_pt_limit_paused(self, used: int, limit: int, recover_at: str) -> None:
+        if not self.get_data(self._pt_limit_paused_key):
+            self.save_data(self._pt_limit_paused_key, {
+                "paused_at": datetime.now().isoformat(timespec="seconds"),
+                "used": used,
+                "limit": limit,
+                "recover_at": recover_at,
+            })
+            try:
+                self._send_telegram_direct(
+                    title="⏸ 馒头 24h 搜索已达上限",
+                    text=(
+                        f"过去 24 小时已用 {used}/{limit} 次，已自动关闭「定时推送」保护站点额度。\n"
+                        f"预计恢复时间：{recover_at or '等待滚动释放'}\n"
+                        "额度恢复后插件会自动测试站点并推送恢复通知。"
+                    ),
+                    userid=self._telegram_target(),
+                    disable_web_page_preview=True,
+                )
+            except Exception:
+                pass
+
+    def check_pt_quota_recovery_job(self) -> None:
+        """当曾因 24h 上限暂停且当前额度已降回上限以下时，测试馒头接口并发送 TG 恢复通知。"""
+        if not self._enabled:
+            return
+        paused = self.get_data(self._pt_limit_paused_key)
+        if not paused:
+            return
+        qs = self._pt_quota_status()
+        if qs["reached"]:
+            return
+        if time.time() < float(self.get_data(self._pt_cooldown_key) or 0):
+            return
+        # 找馒头站点发 1 次轻量测试请求确认真正恢复
+        site = None
+        for sid in (self._site_ids or []):
+            cand = self._site_by_id(sid)
+            if cand and "m-team" in str(cand.get("domain") or cand.get("url") or "").lower():
+                site = cand
+                break
+        if not site:
+            self.save_data(self._pt_limit_paused_key, None)
+            return
+        try:
+            spider = MTorrentSpider(site)
+            if not spider._apikey:
+                return
+            resp = RequestUtils(
+                headers={"Content-Type": "application/json", "x-api-key": spider._apikey, "User-Agent": str(spider._ua or "MoviePilot")},
+                timeout=15,
+            ).post_res(
+                "https://api.m-team.cc/api/torrent/search",
+                json={"pageNumber": 1, "pageSize": 1, "keyword": "Inception", "mode": "normal"},
+            )
+            body = resp.json() if resp is not None else {}
+            if str(body.get("code")) != "0":
+                return
+        except Exception:
+            return
+        # 实测恢复成功：清除暂停标记并发送 TG 恢复通知
+        self.save_data(self._pt_limit_paused_key, None)
+        msg = (
+            f"馒头站点已实测恢复可用（code=0）！\n"
+            f"当前 24h 已用：{qs['used']}/{qs['limit']} 次\n"
+            "如需继续自动搜片，请前往插件页面重新打开「定时推送」开关。"
+        )
+        self._append_plugin_log("站点恢复", f"馒头 24h 额度与接口已实测恢复（当前 {qs['used']}/{qs['limit']}），已推送 TG 通知")
+        try:
+            self._send_telegram_direct(
+                title="✅ 馒头搜索额度已实测恢复",
+                text=msg,
+                userid=self._telegram_target(),
+                disable_web_page_preview=True,
+            )
+        except Exception:
+            pass
 
     @staticmethod
     def _interval_from_cron(value: Any) -> int:
@@ -2225,7 +2328,8 @@ class SmartMoviePush(_PluginBase):
                 "min_votes": self._min_votes,
                 "max_searches": self._max_searches,
                 "pt_daily_limit": self._pt_total_daily_limit,
-                "pt_used_24h": len([s for s in (self.get_data(self._pt_request_log_key) or []) if isinstance(s, (int, float)) and time.time() - 86400 < s <= time.time()]),
+                "pt_used_24h": self._pt_quota_status()["used"],
+                "pt_recover_at": self._pt_quota_status()["recover_at"],
                 "min_seeders": self._min_seeders,
             },
             "queue": list(queue),
@@ -3329,9 +3433,11 @@ class SmartMoviePush(_PluginBase):
                         self.update_config(self._current_config())
                     except Exception:
                         pass
+                    recover_at = self._pt_quota_status()["recover_at"]
+                    self._mark_pt_limit_paused(len(attempts), self._pt_total_daily_limit, recover_at)
                     self._append_plugin_log(
                         "定时任务",
-                        f"24 小时站点查询已达上限（{len(attempts)}/{self._pt_total_daily_limit}），已自动关闭「定时推送」开关，预留额度给手动搜索",
+                        f"24 小时站点查询已达上限（{len(attempts)}/{self._pt_total_daily_limit}），已自动关闭「定时推送」开关（预计 {recover_at or '稍后'} 恢复）",
                         "warning",
                     )
                 wait_minutes = max(1, math.ceil((attempts[0] + 86400 - wall_now) / 60))

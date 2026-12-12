@@ -1518,7 +1518,7 @@ return (_ctx, _cache) => {
                 onClick: openUpgradeDialog
               }, {
                 default: _withCtx(() => [
-                  _createTextVNode("v" + _toDisplayString(summary.value.plugin_version || '1.0.9'), 1)
+                  _createTextVNode("v" + _toDisplayString(summary.value.plugin_version || '1.0.10'), 1)
                 ]),
                 _: 1
               })
@@ -1934,7 +1934,7 @@ return (_ctx, _cache) => {
                                 min: 0,
                                 max: 5000,
                                 density: "compact",
-                                hint: `24h 已用 ${summary.value.pt_used_24h || 0} / ${summary.value.pt_daily_limit ?? 750} 次；达上限自动关定时推送（0 不限）`,
+                                hint: summary.value.pt_recover_at ? `24h 已用 ${summary.value.pt_used_24h || 0} / ${summary.value.pt_daily_limit ?? 750} 次（已达上限，预计 ${summary.value.pt_recover_at} 恢复，恢复后自动测通并推 TG）` : `24h 已用 ${summary.value.pt_used_24h || 0} / ${summary.value.pt_daily_limit ?? 750} 次；达上限自动关定时推送（0 不限）`,
                                 "persistent-hint": ""
                               }, null, 8, ["modelValue", "hint"])
                             ]),
@@ -4520,6 +4520,6 @@ return (_ctx, _cache) => {
 }
 
 };
-const Page = /*#__PURE__*/_export_sfc(_sfc_main, [['__scopeId',"data-v-f60b71b6"]]);
+const Page = /*#__PURE__*/_export_sfc(_sfc_main, [['__scopeId',"data-v-d5c0b8a9"]]);
 
 export { Page as default };
