@@ -93,7 +93,7 @@ class SmartMoviePush(_PluginBase):
     plugin_name = "智能下载电影资源_惹咪之北"
     plugin_desc = "从新片、近期口碑、经典热门和随机发现中筛选影视资源并推送或自动下载。"
     plugin_icon = "Telegram_A.png"
-    plugin_version = "1.0.7"
+    plugin_version = "1.0.8"
     plugin_author = "kingsnakerrr"
     author_url = "https://github.com/kingsnakerrr"
     plugin_config_prefix = "smartmoviepush_"
@@ -449,6 +449,12 @@ class SmartMoviePush(_PluginBase):
                 "name": "每日增量更新本地 TMDB 电影库",
                 "trigger": CronTrigger.from_crontab("10 4 * * *", timezone=settings.TZ),
                 "func": self.sync_catalog_daily_job,
+            },
+            {
+                "id": "SmartMoviePushCatalogRecentRefresh",
+                "name": "每周刷新近5年本地TMDB电影库（更新原片与补漏）",
+                "trigger": CronTrigger.from_crontab("30 4 * * 0", timezone=settings.TZ),
+                "func": self.sync_catalog_recent_job,
             },
         ]
 
@@ -1176,6 +1182,60 @@ class SmartMoviePush(_PluginBase):
             self._append_plugin_log("电影片库", f"每日增量同步完成，更新 {upserted} 部新片并刷新 Emby 标记")
         except Exception as err:
             logger.warning(f"电影片库每日增量同步失败：{err}")
+
+    def sync_catalog_recent_job(self, years: int = 5) -> None:
+        """每周定时刷新近 N 年（默认 5 年）本地 TMDB 电影库：更新已有影片信息并补漏缺失影片。"""
+        if self._catalog_sync_state.get("running"):
+            logger.info("电影片库已有同步任务在运行，跳过本次近5年定时刷新")
+            return
+        cur_year = datetime.now().year
+        span = max(1, min(int(years or 5), 80))
+        start_year = max(1900, cur_year - span + 1)
+        self._catalog_cancel_event.clear()
+        self._catalog_sync_state.update({
+            "running": True,
+            "phase": f"定时刷新近 {span} 年（{start_year}-{cur_year}）",
+            "percent": 0,
+            "fetched": 0,
+            "upserted": 0,
+            "error": "",
+            "started_at": datetime.now().isoformat(timespec="seconds"),
+            "finished_at": "",
+            "message": f"开始定时刷新近 {span} 年（{start_year}-{cur_year}）电影片库…",
+        })
+        self._run_catalog_sync_worker(min_score=None, min_votes=50, start_year=start_year, end_year=cur_year)
+        try:
+            self._get_catalog_db().set_meta("last_recent_refresh_at", datetime.now().isoformat(timespec="seconds"))
+        except Exception:
+            pass
+
+    def _api_catalog_refresh_recent(self, payload: dict) -> dict:
+        if self._catalog_sync_state.get("running"):
+            return {"success": False, "message": "已有电影片库同步任务在运行中，请等待完成或先取消"}
+        try:
+            span = max(1, min(int(payload.get("years") or 5), 80))
+        except (TypeError, ValueError):
+            span = 5
+        cur_year = datetime.now().year
+        start_year = max(1900, cur_year - span + 1)
+        self._catalog_cancel_event.clear()
+        self._catalog_sync_state.update({
+            "running": True,
+            "phase": f"手动刷新近 {span} 年（{start_year}-{cur_year}）",
+            "percent": 0,
+            "fetched": 0,
+            "upserted": 0,
+            "error": "",
+            "started_at": datetime.now().isoformat(timespec="seconds"),
+            "finished_at": "",
+            "message": f"正在刷新近 {span} 年（{start_year}-{cur_year}）电影片库（更新原片并补漏）…",
+        })
+        threading.Thread(
+            target=self._run_catalog_sync_worker,
+            args=(None, 50, start_year, cur_year),
+            daemon=True,
+        ).start()
+        return {"success": True, "message": f"已启动近 {span} 年（{start_year}-{cur_year}）片库刷新与补漏", "data": dict(self._catalog_sync_state)}
 
     def _api_catalog_query(self, payload: dict) -> dict:
         db = self._get_catalog_db()
@@ -2789,7 +2849,9 @@ class SmartMoviePush(_PluginBase):
             return self._api_upgrade_plugin()
         elif action == "catalog_query":
             return self._api_catalog_query(payload)
-        elif action == "catalog_sync_start":
+        elif action == "catalog_refresh_recent":
+            return self._api_catalog_refresh_recent(payload)
+        if action == "catalog_sync_start":
             return self._api_catalog_sync_start(payload)
         elif action == "catalog_sync_cancel":
             return self._api_catalog_sync_cancel()

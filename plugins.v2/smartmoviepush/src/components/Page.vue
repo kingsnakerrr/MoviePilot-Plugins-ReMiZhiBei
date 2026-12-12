@@ -506,6 +506,7 @@ const catalogCountries = ref([{ title: '全部国家/地区', value: 'ALL' }])
 const catalogGenres = ref([{ title: '全部类型', value: 'all' }])
 const catalogSelected = ref([])
 const catalogDetail = ref(null)
+const catalogRefreshYears = ref(5)
 const catalogSyncForm = ref({ min_score: 6, min_votes: 20, start_year: '', end_year: '' })
 const catalogFilter = ref({
   year: '',
@@ -625,6 +626,32 @@ async function startCatalogSync() {
     ensureCatalogPoll()
   } catch (err) {
     error.value = err?.message || '启动拉取失败'
+  } finally {
+    loading.value = false
+  }
+}
+
+async function startCatalogRecentRefresh() {
+  loading.value = true
+  error.value = ''
+  try {
+    const years = Math.max(1, Math.min(Number(catalogRefreshYears.value || 5), 80))
+    catalogRefreshYears.value = years
+    const response = await props.api.post('plugin/SmartMoviePush/ui_action', {
+      action: 'catalog_refresh_recent',
+      access_token: accessToken.value,
+      years,
+    })
+    const body = envelope(response)
+    if (body?.success === false) {
+      error.value = body.message || '启动刷新失败'
+      return
+    }
+    if (body?.data) catalogSync.value = body.data
+    message.value = body?.message || `已启动近 ${years} 年片库刷新`
+    ensureCatalogPoll()
+  } catch (err) {
+    error.value = err?.message || '启动刷新失败'
   } finally {
     loading.value = false
   }
@@ -1108,7 +1135,7 @@ onUnmounted(() => {
         <VBtn :variant="activePage === 'catalog' ? 'flat' : 'text'" :color="activePage === 'catalog' ? 'primary' : undefined" role="tab" :aria-selected="activePage === 'catalog'" @click="switchPage('catalog')">电影片库</VBtn>
         <VBtn :variant="activePage === 'telegram' ? 'flat' : 'text'" :color="activePage === 'telegram' ? 'primary' : undefined" role="tab" :aria-selected="activePage === 'telegram'" @click="switchPage('telegram')">Telegram 设置</VBtn>
       </div>
-      <VChip size="small" variant="tonal" color="primary" class="page-version page-version-clickable" title="点击检查并升级到 GitHub 最新版" @click="openUpgradeDialog">v{{ summary.plugin_version || '1.0.7' }}</VChip>
+      <VChip size="small" variant="tonal" color="primary" class="page-version page-version-clickable" title="点击检查并升级到 GitHub 最新版" @click="openUpgradeDialog">v{{ summary.plugin_version || '1.0.8' }}</VChip>
     </div>
     <div v-if="activePage === 'random'" class="page-panel" role="tabpanel">
     <div class="status-grid mb-3">
@@ -1272,6 +1299,14 @@ onUnmounted(() => {
         <VChip size="small" variant="tonal" color="warning">未入库 {{ catalogStats.not_in_emby || 0 }} 部</VChip>
         <VChip size="small" variant="tonal" color="secondary">数据库 {{ catalogStats.db_size_mb || 0 }} MB</VChip>
         <VChip v-if="catalogStats.last_emby_sync_at" size="small" variant="tonal">最近核对 {{ catalogStats.last_emby_sync_at }}</VChip>
+      </div>
+      <div class="monthly-task-row pa-3 mb-3">
+        <div class="text-subtitle-2 font-weight-bold mb-2">近 N 年片库刷新与补漏（每周日 04:30 自动刷新近 5 年；更新原片元数据并补全 TMDB 缺失影片）</div>
+        <div class="d-flex flex-wrap align-center ga-2">
+          <VTextField v-model.number="catalogRefreshYears" label="刷新年限（默认 5 年）" type="number" :min="1" :max="80" density="compact" hide-details style="max-width: 180px" :disabled="catalogSync.running" />
+          <VBtn v-if="!catalogSync.running" color="success" variant="tonal" :loading="loading" @click="startCatalogRecentRefresh">手动刷新近 {{ catalogRefreshYears || 5 }} 年</VBtn>
+          <VBtn v-else color="error" variant="flat" :loading="loading" @click="cancelCatalogSync">取消任务</VBtn>
+        </div>
       </div>
       <div class="monthly-task-row pa-3">
         <div class="text-subtitle-2 font-weight-bold mb-2">自定义拉取任务（留空即不限；已入库数据永久累积保留，随时可取消）</div>
