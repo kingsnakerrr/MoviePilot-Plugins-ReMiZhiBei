@@ -31,7 +31,8 @@ FILTERED_TTL_MINUTES = 45.0           # 有资源但被规则过滤：只短暂�
 TRANSIENT_TTL_MINUTES = 10.0          # 限流/超时：很快重试
 
 # 允许"连续命中同一结果"的次数上限，超过后延长冷却，避免反复消耗站点额度。
-MAX_REPEAT_MISSES = 2
+MAX_REPEAT_MISSES = 1
+NEW_MOVIE_DAYS = 180
 
 
 @dataclass
@@ -100,15 +101,16 @@ def ttl(kind: str, age_days: int, misses: int = 1) -> timedelta:
 
 
 def is_blocked(record: Optional[dict], scope: str, now: Optional[datetime] = None) -> bool:
-    """该记录是否仍在冷却期内，应当跳过。"""
+    """该记录是否应当跳过（无资源/规则不匹配记录永久过滤，直到手动操作；仅限流/超时短冷却）。"""
     if not isinstance(record, dict):
         return False
     kind = str(record.get("kind") or "")
     if kind not in (NO_RELEASE, FILTERED, TRANSIENT):
         return False
-    # 规则/站点变了，filtered 结论不再可信，立即重试。
-    if kind == FILTERED and record.get("scope") != scope:
-        return False
+    # 非临时异常的无资源记录永久过滤，避免反复消耗 PT 站点额度；
+    # 用户可在「新电影无资源 / 随机无资源」中手动点「发送下载」或「移除」。
+    if kind in (NO_RELEASE, FILTERED):
+        return True
     try:
         checked = datetime.fromisoformat(str(record.get("checked_at")))
     except (TypeError, ValueError):

@@ -54,6 +54,7 @@ const dialogOpen = computed({
 const queueSearch = ref('')
 const queueFilter = ref('pending')
 const noResourceSearch = ref('')
+const noResourceAgeTab = ref('all')
 const noResourceSelected = ref([])
 const historySearch = ref('')
 const historyPeriod = ref('all')
@@ -269,8 +270,9 @@ function openQueue(source = 'all') {
   dialog.value = 'queue'
   loadStatus(true)
 }
-function openNoResource(source = 'all') {
+function openNoResource(source = 'all', ageTab = 'all') {
   dialogSource.value = source
+  noResourceAgeTab.value = ageTab
   noResourceSearch.value = ''
   noResourceSelected.value = []
   dialog.value = 'no_resource'
@@ -404,7 +406,7 @@ const state = ref({
 })
 const telegramForm = ref({ telegram_enabled: false, source: '', admins_override: '', chat_id_override: '' })
 const diskForm = ref({ disk_guard_enabled: false, disk_guard_path: '/home', disk_guard_threshold_gb: 300, disk_guard_recover_gb: 350 })
-const pushForm = ref({ limit: 25, test_limit: 5, max_active_downloads: 10, max_searches: 25, push_interval_minutes: 60, min_seeders: 10, site_ids: [], min_score: 6 })
+const pushForm = ref({ limit: 25, test_limit: 5, max_active_downloads: 10, max_searches: 25, push_interval_minutes: 60, pt_daily_limit: 750, min_seeders: 10, site_ids: [], min_score: 6 })
 const controlForm = ref({ enabled: false, auto_push: false, auto_download: false, random_download_enabled: false, push_interval_minutes: 60 })
 const annualDispatchForm = ref({ annual_dispatch_count: 5, annual_max_active_downloads: 5 })
 const intervalItems = [30, 60, 120, 180, 240, 300].map(value => ({ title: `${value} 分钟`, value }))
@@ -438,6 +440,7 @@ function applyState(data, syncForms = true) {
     max_active_downloads: data.summary?.max_active_downloads || 20,
     max_searches: data.summary?.max_searches || 25,
     push_interval_minutes: data.summary?.push_interval_minutes || 60,
+    pt_daily_limit: data.summary?.pt_daily_limit ?? 750,
     min_seeders: data.summary?.min_seeders ?? 10,
     site_ids: data.summary?.site_ids || [],
     min_score: data.summary?.min_score ?? 6,
@@ -923,9 +926,15 @@ const baseQueueItems = computed(() => dialogSource.value === 'annual' ? annualQu
 const pendingQueueItems = computed(() => baseQueueItems.value.filter(item => Number(item.resource_misses || 0) === 0))
 const noResourceQueueItems = computed(() => baseQueueItems.value.filter(item => Number(item.resource_misses || 0) > 0))
 const visibleQueueItems = computed(() => queueFilter.value === 'pending' ? pendingQueueItems.value : queueFilter.value === 'no_resource' ? noResourceQueueItems.value : baseQueueItems.value)
+const isNewNoResource = item => Boolean(item?.is_new_movie) || (item?.age_days != null && Number(item.age_days) < 180)
 const annualNoResourceItems = computed(() => (state.value.no_resource || []).filter(item => item.source === 'annual'))
 const nonAnnualNoResourceItems = computed(() => (state.value.no_resource || []).filter(item => item.source !== 'annual'))
-const visibleNoResourceItems = computed(() => dialogSource.value === 'annual' ? annualNoResourceItems.value : dialogSource.value === 'non_annual' ? nonAnnualNoResourceItems.value : (state.value.no_resource || []))
+const nonAnnualNewNoResourceItems = computed(() => nonAnnualNoResourceItems.value.filter(isNewNoResource))
+const nonAnnualOldNoResourceItems = computed(() => nonAnnualNoResourceItems.value.filter(item => !isNewNoResource(item)))
+const baseNoResourceItems = computed(() => dialogSource.value === 'annual' ? annualNoResourceItems.value : dialogSource.value === 'non_annual' ? nonAnnualNoResourceItems.value : (state.value.no_resource || []))
+const newNoResourceItems = computed(() => baseNoResourceItems.value.filter(isNewNoResource))
+const oldNoResourceItems = computed(() => baseNoResourceItems.value.filter(item => !isNewNoResource(item)))
+const visibleNoResourceItems = computed(() => noResourceAgeTab.value === 'new' ? newNoResourceItems.value : noResourceAgeTab.value === 'old' ? oldNoResourceItems.value : baseNoResourceItems.value)
 const diskGuard = computed(() => state.value.disk_guard || {})
 const queueHeaders = [
   { title: '影片', key: 'title' },
@@ -1101,7 +1110,7 @@ onUnmounted(() => {
         <VBtn :variant="activePage === 'catalog' ? 'flat' : 'text'" :color="activePage === 'catalog' ? 'primary' : undefined" role="tab" :aria-selected="activePage === 'catalog'" @click="switchPage('catalog')">电影片库</VBtn>
         <VBtn :variant="activePage === 'telegram' ? 'flat' : 'text'" :color="activePage === 'telegram' ? 'primary' : undefined" role="tab" :aria-selected="activePage === 'telegram'" @click="switchPage('telegram')">Telegram 设置</VBtn>
       </div>
-      <VChip size="small" variant="tonal" color="primary" class="page-version page-version-clickable" title="点击检查并升级到 GitHub 最新版" @click="openUpgradeDialog">v{{ summary.plugin_version || '1.0.5' }}</VChip>
+      <VChip size="small" variant="tonal" color="primary" class="page-version page-version-clickable" title="点击检查并升级到 GitHub 最新版" @click="openUpgradeDialog">v{{ summary.plugin_version || '1.0.6' }}</VChip>
     </div>
     <div v-if="activePage === 'random'" class="page-panel" role="tabpanel">
     <div class="status-grid mb-3">
@@ -1130,8 +1139,13 @@ onUnmounted(() => {
         </VCard>
       </div>
       <div class="status-item">
-        <VCard variant="tonal" color="warning" class="pa-4 h-100 list-card status-card" @click="openNoResource('non_annual')">
-          <div class="d-flex align-center justify-space-between"><div><div class="text-caption">随机无资源</div><div class="text-h6 font-weight-bold">{{ nonAnnualNoResourceItems.length }}</div><div class="text-caption mt-1">单个或批量重查，找到后重新排队</div></div><VIcon icon="mdi-chevron-right" /></div>
+        <VCard variant="tonal" color="info" class="pa-4 h-100 list-card status-card" @click="openNoResource('non_annual', 'new')">
+          <div class="d-flex align-center justify-space-between"><div><div class="text-caption">新电影无资源</div><div class="text-h6 font-weight-bold">{{ nonAnnualNewNoResourceItems.length }}</div><div class="text-caption mt-1">6个月内上映 · 手动重查/发送下载</div></div><VIcon icon="mdi-chevron-right" /></div>
+        </VCard>
+      </div>
+      <div class="status-item">
+        <VCard variant="tonal" color="warning" class="pa-4 h-100 list-card status-card" @click="openNoResource('non_annual', 'old')">
+          <div class="d-flex align-center justify-space-between"><div><div class="text-caption">随机无资源</div><div class="text-h6 font-weight-bold">{{ nonAnnualOldNoResourceItems.length }}</div><div class="text-caption mt-1">6个月前老片 · 首次无资源永久过滤</div></div><VIcon icon="mdi-chevron-right" /></div>
         </VCard>
       </div>
       <div class="status-item">
@@ -1185,6 +1199,7 @@ onUnmounted(() => {
         <VCol cols="6" md="3"><VTextField v-model.number="pushForm.min_seeders" label="最低做种人数（默认 10）" type="number" :min="0" :max="10000" density="compact" hint="先匹配 MoviePilot 规则，再筛选做种人数；0 为关闭。" persistent-hint /></VCol>
         <VCol cols="6" md="3"><VTextField v-model.number="pushForm.max_searches" label="每轮最多搜索候选电影（默认 25）" type="number" :min="1" :max="200" density="compact" hint="命中即推下载，超出同时下载上限的自动进入等候候选" persistent-hint /></VCol>
         <VCol cols="6" md="3"><VTextField v-model.number="pushForm.push_interval_minutes" label="定时推送间隔（分钟，默认 60）" type="number" :min="10" :max="1440" density="compact" hint="可手动输入分钟数（10~1440），默认 60 分钟" persistent-hint /></VCol>
+        <VCol cols="6" md="3"><VTextField v-model.number="pushForm.pt_daily_limit" label="24h 站点搜索上限（默认 750）" type="number" :min="0" :max="5000" density="compact" :hint="`24 小时内已用 ${summary.pt_used_24h || 0} / ${summary.pt_daily_limit ?? 750} 次（0 为不限制）`" persistent-hint /></VCol>
         <VCol cols="12" md="3"><VTextField v-model.number="pushForm.min_score" label="TMDB 最低评分" type="number" :min="0" :max="10" :step="0.1" density="compact" hint="默认 6 分；提高后候选更少但平均质量更高" persistent-hint /></VCol>
         <VCol cols="12" md="3"><VSelect v-model="pushForm.site_ids" :items="summary.site_options || []" item-title="title" item-value="value" label="资源搜索站点（可多选）" multiple chips closable-chips density="compact" hint="读取 MoviePilot 已配置站点" persistent-hint /></VCol>
       </VRow>
@@ -1347,20 +1362,32 @@ onUnmounted(() => {
           </VDataTable>
         </VCardText>
       </VCard>
-      <VCard v-else-if="dialog === 'no_resource'" :title="dialogSource === 'annual' ? '年度无资源' : dialogSource === 'non_annual' ? '随机无资源' : '全部无资源电影'">
+      <VCard v-else-if="dialog === 'no_resource'">
+        <VCardTitle class="d-flex flex-wrap align-center ga-3 pe-12 pt-4 pb-2">
+          <span>{{ noResourceAgeTab === 'new' ? '新电影无资源（6个月内）' : noResourceAgeTab === 'old' ? '随机无资源（6个月前老片）' : (dialogSource === 'annual' ? '年度无资源' : '全部无资源电影') }}</span>
+          <div class="d-flex align-center ga-1">
+            <VBtn size="small" :variant="noResourceAgeTab === 'new' ? 'flat' : 'tonal'" :color="noResourceAgeTab === 'new' ? 'info' : 'secondary'" @click="noResourceAgeTab = 'new'">新电影无资源 ({{ newNoResourceItems.length }})</VBtn>
+            <VBtn size="small" :variant="noResourceAgeTab === 'old' ? 'flat' : 'tonal'" :color="noResourceAgeTab === 'old' ? 'warning' : 'secondary'" @click="noResourceAgeTab = 'old'">老电影无资源 ({{ oldNoResourceItems.length }})</VBtn>
+            <VBtn size="small" :variant="noResourceAgeTab === 'all' ? 'flat' : 'tonal'" :color="noResourceAgeTab === 'all' ? 'primary' : 'secondary'" @click="noResourceAgeTab = 'all'">全部 ({{ baseNoResourceItems.length }})</VBtn>
+          </div>
+        </VCardTitle>
         <VDialogCloseBtn @click="dialog = ''" />
         <VCardText>
-          <VAlert type="info" variant="tonal" density="compact" class="mb-3">连续 2 次没有符合 MoviePilot 规则的资源后移到这里，不再占用等候队列。重查沿用站点搜索间隔与安全额度；找到资源后加入原来源的等候下载队列。</VAlert>
+          <VAlert type="info" variant="tonal" density="compact" class="mb-3">首次未搜到符合规则的资源即自动移入此处并永久跳过，不再自动重搜浪费额度。6 个月内上映的归入「新电影无资源」，6 个月前的归入「老电影无资源」；点击右侧「发送下载」可立即重查并直接提交下载。</VAlert>
           <VAlert v-if="state.resource_recheck?.running || state.resource_recheck?.message" :type="state.resource_recheck?.running ? 'info' : 'success'" variant="tonal" density="compact" class="mb-3">{{ state.resource_recheck?.message }}（已查 {{ state.resource_recheck?.done || 0 }}/{{ state.resource_recheck?.total || 0 }}，找到 {{ state.resource_recheck?.found || 0 }}）</VAlert>
           <div class="d-flex flex-wrap ga-2 mb-3">
             <VTextField v-model="noResourceSearch" label="搜索影片" prepend-inner-icon="mdi-magnify" clearable hide-details style="min-width: 220px" />
-            <VBtn color="primary" variant="tonal" :disabled="!noResourceSelected.length || state.resource_recheck?.running" @click="runAction('recheck_no_resource', { keys: noResourceSelected })">重查选中（{{ noResourceSelected.length }}）</VBtn>
-            <VBtn color="info" variant="tonal" :disabled="!visibleNoResourceItems.length || state.resource_recheck?.running" @click="runAction('recheck_no_resource', { source: dialogSource })">重查当前分类全部</VBtn>
+            <VBtn color="primary" variant="tonal" :disabled="!noResourceSelected.length || state.resource_recheck?.running" @click="runAction('recheck_no_resource', { keys: noResourceSelected })">批量发送下载（{{ noResourceSelected.length }}）</VBtn>
             <VBtn color="error" variant="tonal" :disabled="!noResourceSelected.length" @click="runAction('remove_no_resource', { keys: noResourceSelected })">移除选中</VBtn>
           </div>
           <VDataTable v-model="noResourceSelected" show-select :headers="noResourceHeaders" :items="visibleNoResourceItems" :search="noResourceSearch" :items-per-page="20" :items-per-page-options="pageSizes" item-value="key" density="compact" hover>
-            <template #item.source="{ item }">{{ item.source === 'annual' ? '年度' : '随机' }}</template>
-            <template #item.actions="{ item }"><VBtn size="small" color="primary" variant="tonal" :disabled="state.resource_recheck?.running" @click="runAction('recheck_no_resource', { keys: [item.key] })">搜索资源</VBtn></template>
+            <template #item.source="{ item }">{{ item.source === 'annual' ? '年度' : (isNewNoResource(item) ? '新片' : '老片') }}</template>
+            <template #item.actions="{ item }">
+              <div class="d-flex ga-1">
+                <VBtn size="small" color="success" variant="tonal" :disabled="state.resource_recheck?.running" @click="runAction('recheck_no_resource', { keys: [item.key] })">发送下载</VBtn>
+                <VBtn size="small" color="error" variant="text" @click="runAction('remove_no_resource', { keys: [item.key] })">移除</VBtn>
+              </div>
+            </template>
           </VDataTable>
         </VCardText>
       </VCard>
