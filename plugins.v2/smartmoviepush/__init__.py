@@ -93,7 +93,7 @@ class SmartMoviePush(_PluginBase):
     plugin_name = "智能下载电影资源_惹咪之北"
     plugin_desc = "从新片、近期口碑、经典热门和随机发现中筛选影视资源并推送或自动下载。"
     plugin_icon = "Telegram_A.png"
-    plugin_version = "1.0.8"
+    plugin_version = "1.0.9"
     plugin_author = "kingsnakerrr"
     author_url = "https://github.com/kingsnakerrr"
     plugin_config_prefix = "smartmoviepush_"
@@ -973,17 +973,17 @@ class SmartMoviePush(_PluginBase):
             cur_year = today.year
             new_rows = db.pick_candidates(
                 "new", limit=max(self._new_count * 4, 24),
-                min_score=self._min_score, min_votes=20,
+                min_score=self._min_score, min_votes=self._min_votes,
                 start_year=self._all_library_start_year, current_year=cur_year, exclude_ids=exclude_ids,
             )
             recent_rows = db.pick_candidates(
                 "recent", limit=max(self._recent_count * 4, 20),
-                min_score=self._min_score, min_votes=50,
+                min_score=self._min_score, min_votes=self._min_votes,
                 start_year=self._all_library_start_year, current_year=cur_year, exclude_ids=exclude_ids,
             )
             classic_rows = db.pick_candidates(
                 "classic", limit=max(self._classic_count * 4, 20),
-                min_score=self._min_score, min_votes=200,
+                min_score=self._min_score, min_votes=self._min_votes,
                 start_year=self._all_library_start_year, current_year=cur_year, exclude_ids=exclude_ids,
             )
             random_rows = db.pick_candidates(
@@ -2222,6 +2222,7 @@ class SmartMoviePush(_PluginBase):
                 "site_ids": self._site_ids,
                 "site_options": self._site_options(),
                 "min_score": self._min_score,
+                "min_votes": self._min_votes,
                 "max_searches": self._max_searches,
                 "pt_daily_limit": self._pt_total_daily_limit,
                 "pt_used_24h": len([s for s in (self.get_data(self._pt_request_log_key) or []) if isinstance(s, (int, float)) and time.time() - 86400 < s <= time.time()]),
@@ -2658,6 +2659,7 @@ class SmartMoviePush(_PluginBase):
             "max_searches": (1, 200, "每轮搜索候选数"),
             "pt_daily_limit": (0, 5000, "24小时站点搜索上限"),
             "min_seeders": (0, 10000, "种子最低做种人数"),
+            "min_votes": (0, 100000, "TMDB 最低评价人数"),
             "annual_dispatch_count": (1, 50, "年度每分钟最多新增数量"),
             "annual_max_active_downloads": (1, 50, "年度同时下载上限"),
             "disk_guard_threshold_gb": (1, None, "停止新增阈值"),
@@ -2764,6 +2766,8 @@ class SmartMoviePush(_PluginBase):
             self._pt_total_daily_limit = parsed_numbers["pt_daily_limit"]
         if "min_seeders" in payload:
             self._min_seeders = parsed_numbers["min_seeders"]
+        if "min_votes" in payload:
+            self._min_votes = parsed_numbers["min_votes"]
         if "annual_dispatch_count" in payload:
             self._annual_dispatch_count = parsed_numbers["annual_dispatch_count"]
         if "annual_max_active_downloads" in payload:
