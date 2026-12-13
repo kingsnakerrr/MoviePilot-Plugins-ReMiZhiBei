@@ -620,6 +620,7 @@ function ensureCatalogPoll() {
 
 const catalogBusyAction = ref('')
 const catalogWallBodyRef = ref(null)
+const catalogMobileFiltersOpen = ref(false)
 const isQuickSyncRunning = computed(() =>
   catalogBusyAction.value === 'quick' || (Boolean(catalogSync.value?.running) && catalogSync.value?.params?.mode === 'quick')
 )
@@ -1788,37 +1789,52 @@ onUnmounted(() => {
     <VDialog v-model="catalogWallOpen" max-width="99vw" width="2200" scrollable>
       <VCard class="catalog-wall-dialog">
         <div class="px-4 py-3 border-b catalog-wall-header" style="flex-shrink: 0;">
-          <div class="d-flex align-center justify-space-between mb-2">
-            <div class="d-flex flex-wrap align-center ga-2">
-              <span class="text-h6 font-weight-bold">豆瓣电影片库海报墙</span>
-              <VChip size="x-small" variant="tonal" color="primary">总收录 {{ catalogStats.total || 0 }}</VChip>
-              <VChip size="x-small" variant="tonal" color="success">已入库 {{ catalogStats.in_emby || 0 }}</VChip>
-              <VChip size="x-small" variant="tonal" color="warning">未入库 {{ catalogStats.not_in_emby || 0 }}</VChip>
+          <div class="d-flex align-center justify-space-between ga-2 catalog-wall-toprow">
+            <div class="d-flex flex-wrap align-center ga-2 min-w-0">
+              <span class="text-h6 font-weight-bold catalog-wall-title">豆瓣电影片库海报墙</span>
+              <VChip size="x-small" variant="tonal" color="primary">总 {{ catalogStats.total || 0 }}</VChip>
+              <VChip size="x-small" variant="tonal" color="success" class="catalog-desktop-chip">已入库 {{ catalogStats.in_emby || 0 }}</VChip>
+              <VChip size="x-small" variant="tonal" color="warning" class="catalog-desktop-chip">未入库 {{ catalogStats.not_in_emby || 0 }}</VChip>
             </div>
-            <VBtn icon="mdi-close" variant="text" size="small" @click="catalogWallOpen = false" />
-          </div>
-          <div class="d-flex flex-wrap align-center ga-2 mb-2">
-            <VTextField v-model="catalogFilter.year" label="年份(留空全部)" type="number" density="compact" hide-details style="max-width: 130px" @update:model-value="loadCatalog(true)" />
-            <VSelect v-model="catalogFilter.country" :items="catalogCountries" item-title="title" item-value="value" label="国家/地区" density="compact" hide-details style="min-width: 135px; max-width: 165px" @update:model-value="loadCatalog(true)" />
-            <VSelect v-model="catalogFilter.genre" :items="catalogGenres" item-title="title" item-value="value" label="类型" density="compact" hide-details style="min-width: 120px; max-width: 145px" @update:model-value="loadCatalog(true)" />
-            <VSelect v-model="catalogFilter.emby_filter" :items="catalogEmbyOptions" item-title="title" item-value="value" label="入库状态" density="compact" hide-details style="min-width: 125px; max-width: 145px" @update:model-value="loadCatalog(true)" />
-            <VTextField v-model="catalogFilter.min_score" label="最低评分" type="number" step="0.1" density="compact" hide-details style="max-width: 105px" @update:model-value="loadCatalog(true)" />
-            <VSelect v-model="catalogFilter.sort_by" :items="catalogSortOptions" item-title="title" item-value="value" label="排序" density="compact" hide-details style="min-width: 155px; max-width: 185px" @update:model-value="loadCatalog(true)" />
-            <VTextField v-model="catalogFilter.search" label="搜索片名 / 豆瓣 ID" prepend-inner-icon="mdi-magnify" clearable density="compact" hide-details style="min-width: 185px" @update:model-value="onCatalogSearchInput" />
-          </div>
-          <div class="d-flex flex-wrap align-center justify-space-between ga-2">
-            <div class="d-flex flex-wrap align-center ga-2">
-              <VBtn size="small" variant="tonal" :disabled="!catalogItems.some(i => !i.in_emby)" @click="selectCatalogPageUnowned">全选本页未入库</VBtn>
-              <VBtn size="small" variant="text" :disabled="!catalogSelected.length" @click="catalogSelected = []">清空选择</VBtn>
-              <VBtn size="small" color="success" variant="flat" :disabled="!catalogSelected.length" :loading="loading" @click="queueCatalogMovies(catalogSelected, false)">加入等候下载（{{ catalogSelected.length }} 部）</VBtn>
-              <VBtn size="small" color="warning" variant="flat" :disabled="!catalogSelected.length" :loading="loading" @click="queueCatalogMovies(catalogSelected, true)">⚡ 插队优先下载（{{ catalogSelected.length }} 部）</VBtn>
-              <VBtn size="small" variant="tonal" color="success" :loading="catalogBusyAction === 'sync_emby'" @click="syncCatalogEmby">{{ catalogBusyAction === 'sync_emby' ? '刷新中…' : '刷新媒体库标记' }}</VBtn>
-              <VBtn size="small" variant="tonal" color="error" @click="dialog = 'suppressed'">不再推送列表（{{ state.suppressed.length }}）</VBtn>
+            <div class="d-flex align-center ga-1 flex-shrink-0">
+              <VBtn size="x-small" variant="tonal" color="primary" class="catalog-mobile-toggle" @click="catalogMobileFiltersOpen = !catalogMobileFiltersOpen">
+                {{ catalogMobileFiltersOpen ? '收起筛选 ▲' : '筛选/操作 ▾' }}
+              </VBtn>
+              <VBtn icon="mdi-close" variant="text" size="small" @click="catalogWallOpen = false" />
             </div>
-            <div class="d-flex align-center ga-2">
-              <span class="text-caption text-medium-emphasis">共匹配 {{ catalogTotal }} 部 · 第 {{ catalogPage }} / {{ Math.max(1, Math.ceil(catalogTotal / catalogPageSize)) }} 页</span>
-              <VBtn v-if="catalogTotal > catalogPageSize" size="x-small" variant="tonal" :disabled="catalogBusy || catalogPage <= 1" @click="goCatalogPage(catalogPage - 1)">上一页</VBtn>
-              <VBtn v-if="catalogTotal > catalogPageSize" size="x-small" variant="tonal" :disabled="catalogBusy || catalogPage * catalogPageSize >= catalogTotal" @click="goCatalogPage(catalogPage + 1)">下一页</VBtn>
+          </div>
+          <div class="catalog-mobile-pager mt-1">
+            <span class="text-caption text-medium-emphasis">{{ catalogTotal }}部 · {{ catalogPage }}/{{ Math.max(1, Math.ceil(catalogTotal / catalogPageSize)) }}页</span>
+            <div class="d-flex align-center ga-1">
+              <VBtn size="x-small" variant="tonal" color="error" @click="dialog = 'suppressed'">不再推送({{ state.suppressed.length }})</VBtn>
+              <VBtn v-if="catalogTotal > catalogPageSize" size="x-small" variant="tonal" :disabled="catalogBusy || catalogPage <= 1" @click="goCatalogPage(catalogPage - 1)">上页</VBtn>
+              <VBtn v-if="catalogTotal > catalogPageSize" size="x-small" variant="tonal" :disabled="catalogBusy || catalogPage * catalogPageSize >= catalogTotal" @click="goCatalogPage(catalogPage + 1)">下页</VBtn>
+            </div>
+          </div>
+          <div class="catalog-wall-controls" :class="{ 'catalog-mobile-open': catalogMobileFiltersOpen }">
+            <div class="catalog-filter-grid mt-2 mb-2">
+              <VTextField v-model="catalogFilter.year" label="年份" type="number" density="compact" hide-details @update:model-value="loadCatalog(true)" />
+              <VSelect v-model="catalogFilter.country" :items="catalogCountries" item-title="title" item-value="value" label="地区" density="compact" hide-details @update:model-value="loadCatalog(true)" />
+              <VSelect v-model="catalogFilter.genre" :items="catalogGenres" item-title="title" item-value="value" label="类型" density="compact" hide-details @update:model-value="loadCatalog(true)" />
+              <VSelect v-model="catalogFilter.emby_filter" :items="catalogEmbyOptions" item-title="title" item-value="value" label="状态" density="compact" hide-details @update:model-value="loadCatalog(true)" />
+              <VTextField v-model="catalogFilter.min_score" label="最低分" type="number" step="0.1" density="compact" hide-details @update:model-value="loadCatalog(true)" />
+              <VSelect v-model="catalogFilter.sort_by" :items="catalogSortOptions" item-title="title" item-value="value" label="排序" density="compact" hide-details @update:model-value="loadCatalog(true)" />
+              <VTextField v-model="catalogFilter.search" label="搜索片名 / 豆瓣 ID" prepend-inner-icon="mdi-magnify" clearable density="compact" hide-details class="catalog-search-input" @update:model-value="onCatalogSearchInput" />
+            </div>
+            <div class="d-flex flex-wrap align-center justify-space-between ga-2">
+              <div class="d-flex flex-wrap align-center ga-2">
+                <VBtn size="small" variant="tonal" :disabled="!catalogItems.some(i => !i.in_emby)" @click="selectCatalogPageUnowned">全选本页未入库</VBtn>
+                <VBtn size="small" variant="text" :disabled="!catalogSelected.length" @click="catalogSelected = []">清空选择</VBtn>
+                <VBtn size="small" color="success" variant="flat" :disabled="!catalogSelected.length" :loading="loading" @click="queueCatalogMovies(catalogSelected, false)">加入等候下载（{{ catalogSelected.length }} 部）</VBtn>
+                <VBtn size="small" color="warning" variant="flat" :disabled="!catalogSelected.length" :loading="loading" @click="queueCatalogMovies(catalogSelected, true)">⚡ 插队优先下载（{{ catalogSelected.length }} 部）</VBtn>
+                <VBtn size="small" variant="tonal" color="success" :loading="catalogBusyAction === 'sync_emby'" @click="syncCatalogEmby">{{ catalogBusyAction === 'sync_emby' ? '刷新中…' : '刷新媒体库标记' }}</VBtn>
+                <VBtn size="small" variant="tonal" color="error" @click="dialog = 'suppressed'">不再推送列表（{{ state.suppressed.length }}）</VBtn>
+              </div>
+              <div class="d-flex align-center ga-2 catalog-desktop-pager">
+                <span class="text-caption text-medium-emphasis">共匹配 {{ catalogTotal }} 部 · 第 {{ catalogPage }} / {{ Math.max(1, Math.ceil(catalogTotal / catalogPageSize)) }} 页</span>
+                <VBtn v-if="catalogTotal > catalogPageSize" size="x-small" variant="tonal" :disabled="catalogBusy || catalogPage <= 1" @click="goCatalogPage(catalogPage - 1)">上一页</VBtn>
+                <VBtn v-if="catalogTotal > catalogPageSize" size="x-small" variant="tonal" :disabled="catalogBusy || catalogPage * catalogPageSize >= catalogTotal" @click="goCatalogPage(catalogPage + 1)">下一页</VBtn>
+              </div>
             </div>
           </div>
         </div>
@@ -2072,4 +2088,27 @@ onUnmounted(() => {
 .mp-hover-actions { display: flex; align-items: center; justify-content: space-between; gap: 6px; border-top: 1px solid rgba(255, 255, 255, .14); padding-top: 6px; }
 .mp-hover-btn { background: rgba(255, 255, 255, .14); border: 0; border-radius: 6px; color: #fff; padding: 3px 8px; font-size: 12px; cursor: pointer; transition: background .15s ease; }
 .mp-hover-btn:hover { background: rgba(139, 92, 246, .85); }
+
+.catalog-mobile-toggle { display: none; }
+.catalog-mobile-pager { display: none; }
+.catalog-filter-grid { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.catalog-filter-grid > * { flex: 0 1 145px; min-width: 110px; }
+.catalog-filter-grid > .catalog-search-input { flex: 1 1 200px; min-width: 180px; }
+@media (max-width: 768px) {
+  .catalog-mobile-toggle { display: inline-flex !important; }
+  .catalog-desktop-chip { display: none !important; }
+  .catalog-desktop-pager { display: none !important; }
+  .catalog-mobile-pager { display: flex !important; align-items: center; justify-content: space-between; gap: 6px; }
+  .catalog-wall-title { font-size: 15px !important; line-height: 1.2 !important; }
+  .catalog-wall-header { padding: 8px 10px !important; max-height: 55dvh; overflow-y: auto; }
+  .catalog-wall-controls { display: none; }
+  .catalog-wall-controls.catalog-mobile-open { display: block; }
+  .catalog-filter-grid { display: grid !important; grid-template-columns: repeat(2, minmax(0, 1fr)) !important; gap: 6px !important; }
+  .catalog-filter-grid > * { min-width: 0 !important; max-width: 100% !important; width: 100% !important; }
+  .catalog-filter-grid > .catalog-search-input { grid-column: 1 / -1; }
+  .mp-poster-grid { display: grid !important; grid-template-columns: repeat(3, minmax(0, 1fr)) !important; gap: 6px !important; }
+  .mp-badge-left { left: 4px; top: 4px; padding: 0 5px; font-size: 10px; }
+  .mp-badge-score { right: 26px; top: 4px; padding: 0 5px; font-size: 10px; }
+  .mp-emby-circle, .mp-select-circle { right: 4px; top: 4px; width: 18px; height: 18px; font-size: 10px; }
+}
 </style>
