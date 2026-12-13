@@ -508,7 +508,7 @@ const catalogGenres = ref([{ title: '全部类型', value: 'all' }])
 const catalogSelected = ref([])
 const catalogDetail = ref(null)
 const catalogRefreshYears = ref(5)
-const catalogSyncForm = ref({ min_score: 6, min_votes: 20, start_year: '', end_year: '' })
+const catalogSyncForm = ref({ min_score: 6, min_votes: 20, start_year: '1950', end_year: '' })
 const catalogFilter = ref({
   year: '',
   country: 'ALL',
@@ -536,7 +536,12 @@ let catalogSearchTimer = 0
 
 function catalogPosterUrl(path) {
   if (!path) return ''
-  if (/^https?:\/\//i.test(path)) return path
+  if (/^https?:\/\//i.test(path)) {
+    if (path.includes('doubanio.com')) {
+      return `/api/v1/plugin/SmartMoviePushTest/poster?url=${encodeURIComponent(path)}`
+    }
+    return path
+  }
   const domain = summary.value?.tmdb_image_domain || 'image.tmdb.org'
   return `https://${domain}/t/p/w342${path}`
 }
@@ -1398,9 +1403,13 @@ onUnmounted(() => {
         </div>
       </div>
       <div class="monthly-task-row pa-3">
-        <div class="text-subtitle-2 font-weight-bold mb-2">全分类拉取豆瓣片库（覆盖豆瓣全部 21 种类型 × 4 种排序 + 12 个热门地区，免登录防反爬，永久累积）</div>
+        <div class="text-subtitle-2 font-weight-bold mb-2">按年份全量拉取豆瓣片库（支持 1950~今年，每年最多拉取 500 部豆瓣热门，支持最低评分与评价人数过滤，随时可取消）</div>
         <div class="d-flex flex-wrap align-center ga-2">
-          <VBtn v-if="!catalogSync.running" color="primary" variant="tonal" :loading="loading" @click="startCatalogSync">全分类拉取豆瓣片库</VBtn>
+          <VTextField v-model="catalogSyncForm.min_score" label="拉取最低豆瓣分(留空不限)" type="number" step="0.1" density="compact" hide-details style="max-width: 185px" :disabled="catalogSync.running" />
+          <VTextField v-model="catalogSyncForm.min_votes" label="最低评价人数(留空不限)" type="number" density="compact" hide-details style="max-width: 185px" :disabled="catalogSync.running" />
+          <VTextField v-model="catalogSyncForm.start_year" label="起始年份(默认1950)" type="number" density="compact" hide-details style="max-width: 165px" :disabled="catalogSync.running" />
+          <VTextField v-model="catalogSyncForm.end_year" label="结束年份(默认今年)" type="number" density="compact" hide-details style="max-width: 165px" :disabled="catalogSync.running" />
+          <VBtn v-if="!catalogSync.running" color="primary" variant="tonal" :loading="loading" @click="startCatalogSync">开始按年份拉取入库</VBtn>
           <VBtn v-else color="error" variant="flat" :loading="loading" @click="cancelCatalogSync">取消拉取任务</VBtn>
         </div>
         <div v-if="catalogSync.running || catalogSync.message" class="mt-3">

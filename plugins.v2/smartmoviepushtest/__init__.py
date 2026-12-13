@@ -27,7 +27,7 @@ from telebot import TeleBot, types as telegram_types
 from apscheduler.schedulers.background import BackgroundScheduler
 from apscheduler.triggers.cron import CronTrigger
 from apscheduler.triggers.interval import IntervalTrigger
-from fastapi import Body
+from fastapi import Body, Response
 
 from app.chain.download import DownloadChain
 from app.chain.search import SearchChain
@@ -101,7 +101,7 @@ class SmartMoviePushTest(_PluginBase):
     plugin_name = "智能下载电影资源_惹咪之北_测试"
     plugin_desc = "基于豆瓣榜单与全分类片库（免登录、防反爬），支持可拖动分组与评分/评价人数筛选，精准映射 TMDB/IMDb 后推送或自动下载。"
     plugin_icon = "Telegram_A.png"
-    plugin_version = "1.0.0"
+    plugin_version = "1.0.1"
     plugin_author = "kingsnakerrr"
     author_url = "https://github.com/kingsnakerrr"
     plugin_config_prefix = "smartmoviepushtest_"
@@ -400,6 +400,8 @@ class SmartMoviePushTest(_PluginBase):
              "methods": ["POST"], "auth": "bear", "summary": "保存 Telegram 覆盖设置"},
             {"path": "/ui_action", "endpoint": self._api_ui_action,
              "methods": ["POST"], "auth": "bear", "summary": "执行插件界面操作"},
+            {"path": "/poster", "endpoint": self._api_poster_proxy,
+             "methods": ["GET"], "auth": "none", "summary": "代理豆瓣电影海报图片"},
         ]
 
     def get_service(self) -> List[Dict[str, Any]]:
@@ -1230,22 +1232,72 @@ class SmartMoviePushTest(_PluginBase):
             logger.warning(f"从本地豆瓣片库选片异常：{err}")
             return None
 
+    def _api_poster_proxy(self, url: str = "") -> Response:
+        """代理豆瓣海报图片（附带豆瓣 Referer，避免浏览器防盗链裂图，严格限制白名单域名）。"""
+        from urllib.parse import urlparse
+        raw = str(url or "").strip()
+        if not raw:
+            return Response(status_code=400)
+        parsed = urlparse(raw)
+        host = (parsed.hostname or "").lower()
+        if parsed.scheme not in ("http", "https") or not (
+            host.endswith(".doubanio.com") or host == "doubanio.com" or host.endswith(".tmdb.org")
+        ):
+            return Response(status_code=403)
+        try:
+            res = RequestUtils(
+                timeout=15,
+                headers={
+                    "Referer": "https://movie.douban.com/",
+                    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36",
+                },
+            ).get_res(raw)
+            if res is not None and res.status_code == 200 and res.content:
+                ct = res.headers.get("Content-Type") or "image/jpeg"
+                return Response(
+                    content=res.content,
+                    media_type=ct.split(";")[0].strip(),
+                    headers={"Cache-Control": "public, max-age=604800"},
+                )
+        except Exception as err:
+            logger.debug(f"豆瓣海报代理失败({raw}): {err}")
+        return Response(status_code=404)
+
     def _run_catalog_sync_worker(
         self,
-        mode: str = "full",
-        pages_per_tag: int = 5,
-        genres: Optional[List[str]] = None,
-        countries: Optional[List[str]] = None,
+        mode: str = "years",
+        min_score: Optional[float] = None,
+        min_votes: Optional[int] = None,
+        start_year: Optional[int] = None,
+        end_year: Optional[int] = None,
+        pages_per_tag: int = 25,
     ) -> None:
-        """后台抓取豆瓣榜单 + 全分类探索入库（免登录、走 MoviePilot 内置 DoubanApi）。"""
+        """后台抓取豆瓣榜单 + 按年份全量热门电影入库（1950~今年，支持最低评分与最低评价人数过滤）。"""
         db = self._get_catalog_db()
         api = DoubanApi()
+        cur_year = datetime.now().year
+        y_start = max(1900, min(cur_year, int(start_year or 1950)))
+        y_end = max(y_start, min(cur_year + 1, int(end_year or cur_year)))
+        ms = float(min_score) if min_score is not None and float(min_score) > 0 else 0.0
+        mv = int(min_votes) if min_votes is not None and int(min_votes) > 0 else 0
+
         fetched = 0
         upserted = 0
+
+        def _filter_batch(items: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+            out = []
+            for m in items:
+                if ms > 0 and float(m.get("douban_score") or 0.0) < ms:
+                    continue
+                if mv > 0 and int(m.get("douban_votes") or 0) < mv:
+                    continue
+                out.append(m)
+            return out
+
         try:
             tasks: List[Tuple[str, str, Any]] = [
                 ("正在热映", "showing", lambda: self._fetch_douban_list(api.movie_showing, max_pages=5)),
-                ("豆瓣热门", "hot_gaia", lambda: self._fetch_douban_list(api.movie_hot_gaia, max_pages=15)),
+                ("豆瓣热门", "hot_gaia", lambda: self._fetch_douban_list(api.movie_hot_gaia, max_pages=18)),
                 ("豆瓣 Top250", "top250", lambda: self._fetch_douban_list(api.movie_top250, max_pages=13)),
             ]
             if mode == "quick":
@@ -1253,29 +1305,22 @@ class SmartMoviePushTest(_PluginBase):
                     tasks.append((
                         f"全部电影·{sort_name}",
                         f"recommend_{sort_code}",
-                        lambda sc=sort_code: self._fetch_douban_recommend(api, tags="", sort=sc, max_pages=max(5, pages_per_tag)),
+                        lambda sc=sort_code: self._fetch_douban_recommend(api, tags="", sort=sc, max_pages=10),
                     ))
             else:
-                target_genres = [g for g in (genres or DOUBAN_GENRES) if g]
-                target_countries = [c for c in (countries or ["华语", "欧美", "日本", "韩国", "中国大陆", "美国", "中国香港", "中国台湾", "英国", "法国", "印度", "泰国"]) if c]
-                for g in target_genres:
-                    for sort_code, sort_name in (("T", "综合"), ("U", "热度"), ("S", "高分"), ("R", "新片")):
-                        tasks.append((
-                            f"类型:{g}·{sort_name}",
-                            f"genre_{g}",
-                            lambda tag=g, sc=sort_code: self._fetch_douban_recommend(
-                                api, tags=tag, sort=sc, max_pages=pages_per_tag, default_genre=tag
-                            ),
-                        ))
-                for c in target_countries:
-                    for sort_code, sort_name in (("U", "热度"), ("S", "高分")):
-                        tasks.append((
-                            f"地区:{c}·{sort_name}",
-                            f"country_{c}",
-                            lambda tag=c, sc=sort_code: self._fetch_douban_recommend(
-                                api, tags=tag, sort=sc, max_pages=max(3, pages_per_tag - 1), default_country=tag
-                            ),
-                        ))
+                # 按年份倒序拉取（end_year -> start_year，每年最多 500 部豆瓣热门电影）
+                for yr in range(y_end, y_start - 1, -1):
+                    tasks.append((
+                        f"{yr} 年豆瓣热门",
+                        f"year_{yr}",
+                        lambda y=yr: self._fetch_douban_recommend(
+                            api,
+                            tags=str(y),
+                            sort="T",
+                            max_pages=max(1, min(25, int(pages_per_tag or 25))),
+                            min_votes_stop=mv,
+                        ),
+                    ))
 
             total_steps = max(1, len(tasks))
             self._catalog_sync_state.update({"total_years": total_steps, "done_years": 0})
@@ -1284,7 +1329,7 @@ class SmartMoviePushTest(_PluginBase):
                     self._catalog_sync_state.update({
                         "running": False,
                         "phase": "已取消",
-                        "message": f"已手动停止（已抓取 {fetched} 条，入库/更新 {upserted} 条）",
+                        "message": f"已手动停止（已抓取 {fetched} 条，符合条件入库 {upserted} 条）",
                         "finished_at": datetime.now().isoformat(timespec="seconds"),
                     })
                     return
@@ -1292,13 +1337,15 @@ class SmartMoviePushTest(_PluginBase):
                     "phase": f"正在同步 {label}",
                     "done_years": idx - 1,
                     "percent": min(98, int((idx - 1) * 100 / total_steps)),
-                    "message": f"[{idx}/{total_steps}] 正在拉取豆瓣 {label}（累计入库 {upserted} 条）…",
+                    "message": f"[{idx}/{total_steps}] 正在拉取 {label}（已抓 {fetched}，符合条件入库 {upserted}）…",
                 })
                 try:
-                    batch = fn()
-                    if batch:
-                        fetched += len(batch)
-                        upserted += db.upsert_movies(batch, source_tag=src_tag)
+                    raw_batch = fn()
+                    if raw_batch:
+                        fetched += len(raw_batch)
+                        filtered = _filter_batch(raw_batch) if mode != "quick" else raw_batch
+                        if filtered:
+                            upserted += db.upsert_movies(filtered, source_tag=src_tag)
                 except Exception as err:
                     logger.warning(f"豆瓣片库拉取 {label} 跳过：{err}")
                 self._catalog_sync_state.update({
@@ -1325,7 +1372,7 @@ class SmartMoviePushTest(_PluginBase):
                 "message": f"豆瓣片库同步完成！当前共 {stats['total']} 部（已入库 {stats['in_emby']} 部，未入库 {stats['not_in_emby']} 部）",
                 "finished_at": datetime.now().isoformat(timespec="seconds"),
             })
-            self._append_plugin_log("豆瓣片库", f"同步完成（{mode}）：拉取 {fetched} 条，入库/更新 {upserted} 条，总库 {stats['total']} 部")
+            self._append_plugin_log("豆瓣片库", f"同步完成（{mode} {y_start}-{y_end}）：拉取 {fetched} 条，入库/更新 {upserted} 条，总库 {stats['total']} 部")
         except Exception as err:
             logger.error(f"豆瓣片库同步异常：{err}")
             self._catalog_sync_state.update({
@@ -1362,13 +1409,15 @@ class SmartMoviePushTest(_PluginBase):
         self,
         api: DoubanApi,
         tags: str = "",
-        sort: str = "U",
-        max_pages: int = 5,
+        sort: str = "T",
+        max_pages: int = 25,
         default_genre: str = "",
         default_country: str = "",
+        min_votes_stop: int = 0,
     ) -> List[Dict[str, Any]]:
         out: List[Dict[str, Any]] = []
         count = 20
+        low_vote_pages = 0
         for p in range(max_pages):
             if self._catalog_cancel_event.is_set():
                 break
@@ -1378,14 +1427,23 @@ class SmartMoviePushTest(_PluginBase):
             items = res.get("items") or []
             if not items:
                 break
+            page_max_votes = 0
             for raw in items:
                 parsed = parse_douban_item(raw, default_genre=default_genre, default_country=default_country)
                 if parsed:
                     out.append(parsed)
+                    if int(parsed.get("douban_votes") or 0) > page_max_votes:
+                        page_max_votes = int(parsed["douban_votes"])
+            if min_votes_stop > 0 and page_max_votes < min_votes_stop:
+                low_vote_pages += 1
+                if low_vote_pages >= 2:
+                    break
+            else:
+                low_vote_pages = 0
             total = int(res.get("total") or 0)
             if (p + 1) * count >= total or len(items) < count:
                 break
-            time.sleep(0.25)
+            time.sleep(0.2)
         return out
 
     def sync_catalog_emby_job(self, force: bool = False) -> Dict[str, Any]:
@@ -1436,7 +1494,7 @@ class SmartMoviePushTest(_PluginBase):
             "error": "", "started_at": datetime.now().isoformat(timespec="seconds"), "finished_at": "",
             "message": "正在全分类刷新豆瓣电影片库…",
         })
-        self._run_catalog_sync_worker(mode="full", pages_per_tag=5)
+        self._run_catalog_sync_worker(mode="years", start_year=max(1950, datetime.now().year - int(years or 5) + 1), end_year=datetime.now().year, pages_per_tag=15)
 
     def _api_catalog_refresh_recent(self, payload: dict) -> dict:
         """手动一键快速同步豆瓣榜单（热映 + 热门 + Top250 + 最新热度）。"""
@@ -1514,26 +1572,43 @@ class SmartMoviePushTest(_PluginBase):
         with self._catalog_sync_lock:
             if self._catalog_sync_state.get("running"):
                 return {"success": False, "message": "已有豆瓣片库拉取任务正在运行，请等待完成或先取消"}
-            mode = str(payload.get("mode") or "full").strip()
-            try:
-                pages_per_tag = max(1, min(20, int(payload.get("pages_per_tag") or 5)))
-            except (TypeError, ValueError):
-                pages_per_tag = 5
+            def _opt_float(v):
+                if v in (None, "", "null"):
+                    return None
+                f = float(v)
+                return f if f > 0 else None
+            def _opt_int(v):
+                if v in (None, "", "null"):
+                    return None
+                n = int(v)
+                return n if n > 0 else None
+            min_score = _opt_float(payload.get("min_score"))
+            min_votes = _opt_int(payload.get("min_votes"))
+            start_year = _opt_int(payload.get("start_year")) or 1950
+            end_year = _opt_int(payload.get("end_year")) or datetime.now().year
             self._catalog_cancel_event.clear()
             self._catalog_sync_state = {
                 "running": True, "phase": "正在启动", "current_year": 0, "done_years": 0, "total_years": 0,
-                "fetched": 0, "upserted": 0, "percent": 0, "message": "任务已启动，正在连接豆瓣接口…",
+                "fetched": 0, "upserted": 0, "percent": 0,
+                "message": f"任务已启动，正在按年份拉取 {start_year}~{end_year} 豆瓣热门片库…",
                 "error": "", "started_at": datetime.now().isoformat(timespec="seconds"), "finished_at": "",
                 "cancel_requested": False,
-                "params": {"mode": mode, "pages_per_tag": pages_per_tag},
+                "params": {"mode": "years", "min_score": min_score, "min_votes": min_votes, "start_year": start_year, "end_year": end_year},
             }
             threading.Thread(
                 target=self._run_catalog_sync_worker,
-                kwargs={"mode": mode, "pages_per_tag": pages_per_tag},
+                kwargs={
+                    "mode": "years",
+                    "min_score": min_score,
+                    "min_votes": min_votes,
+                    "start_year": start_year,
+                    "end_year": end_year,
+                    "pages_per_tag": 25,
+                },
                 daemon=True,
                 name="SmartMoviePushTestCatalogSync",
             ).start()
-        return {"success": True, "message": "已启动豆瓣全分类电影片库拉取任务", "data": dict(self._catalog_sync_state)}
+        return {"success": True, "message": f"已启动 {start_year}~{end_year} 豆瓣全量片库拉取任务", "data": dict(self._catalog_sync_state)}
 
     def _api_catalog_sync_cancel(self) -> dict:
         if not self._catalog_sync_state.get("running"):
