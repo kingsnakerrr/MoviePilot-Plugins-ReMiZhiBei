@@ -748,13 +748,11 @@ async function goCatalogPage(nextPage) {
   const target = Math.max(1, Math.min(maxPage, Number(nextPage || 1)))
   if (target === catalogPage.value) return
   catalogPage.value = target
-  await loadCatalog(false)
+  // 先清空旧页图片 DOM，立即释放浏览器 HTTP 并发连接（避免被未加载完的海报阻塞翻页）
+  catalogItems.value = []
   const el = catalogWallBodyRef.value?.$el || catalogWallBodyRef.value
-  if (el && typeof el.scrollTo === 'function') {
-    el.scrollTo({ top: 0, behavior: 'smooth' })
-  } else if (el) {
-    el.scrollTop = 0
-  }
+  if (el) el.scrollTop = 0
+  await loadCatalog(false)
 }
 
 async function startCatalogSync() {
@@ -931,6 +929,7 @@ const DEFAULT_BUCKET_RULES = [
 const bucketRulesDialog = ref(false)
 const bucketRulesForm = ref(DEFAULT_BUCKET_RULES.map(r => ({ ...r })))
 const dragBucketIdx = ref(-1)
+const dragHandleIdx = ref(-1)
 
 const maxRoundBudget = computed(() => Math.max(1, Number(pushForm.value?.max_searches || state.value?.settings?.max_searches || 25)))
 
@@ -2136,16 +2135,25 @@ onUnmounted(() => {
             <div
               v-for="(rule, idx) in bucketRulesForm"
               :key="rule.key"
-              draggable="true"
+              :draggable="dragHandleIdx === idx"
               class="pa-3 rounded-lg"
-              style="border: 1px solid rgba(var(--v-border-color), 0.25); background: rgba(var(--v-theme-surface-variant), 0.14); cursor: grab;"
+              style="border: 1px solid rgba(var(--v-border-color), 0.25); background: rgba(var(--v-theme-surface-variant), 0.14);"
               @dragstart="onBucketDragStart(idx)"
+              @dragend="dragHandleIdx = -1; dragBucketIdx = -1"
               @dragover.prevent
-              @drop.prevent="onBucketDrop(idx)"
+              @drop.prevent="onBucketDrop(idx); dragHandleIdx = -1"
             >
               <div class="d-flex align-center justify-space-between flex-wrap ga-2 mb-2">
                 <div class="d-flex align-center ga-2">
-                  <VIcon icon="mdi-drag-vertical" size="20" class="text-medium-emphasis" />
+                  <span
+                    class="d-inline-flex align-center pa-1 rounded"
+                    style="cursor: grab;"
+                    title="按住此处拖动调整顺序"
+                    @mousedown="dragHandleIdx = idx"
+                    @mouseup="dragHandleIdx = -1"
+                  >
+                    <VIcon icon="mdi-drag-vertical" size="20" class="text-medium-emphasis" />
+                  </span>
                   <VChip size="x-small" color="primary" variant="tonal">#{{ idx + 1 }}</VChip>
                   <span class="text-subtitle-2 font-weight-bold">{{ rule.label }}</span>
                   <span class="text-caption text-medium-emphasis">{{ rule.desc }}</span>
