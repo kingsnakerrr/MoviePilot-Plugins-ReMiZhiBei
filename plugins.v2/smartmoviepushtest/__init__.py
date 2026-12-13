@@ -101,7 +101,7 @@ class SmartMoviePushTest(_PluginBase):
     plugin_name = "智能下载电影资源_惹咪之北_测试"
     plugin_desc = "基于豆瓣榜单与全分类片库（免登录、防反爬），支持可拖动分组与评分/评价人数筛选，精准映射 TMDB/IMDb 后推送或自动下载。"
     plugin_icon = "Telegram_A.png"
-    plugin_version = "1.1.2"
+    plugin_version = "1.1.3"
     plugin_author = "kingsnakerrr"
     author_url = "https://github.com/kingsnakerrr"
     plugin_config_prefix = "smartmoviepushtest_"
@@ -2692,7 +2692,7 @@ class SmartMoviePushTest(_PluginBase):
         active_breakdown = self._active_download_breakdown()
         annual_occupied = active_breakdown["annual"]
         non_annual_occupied = active_breakdown["random"]
-        stats_history = self._load_stats_history()
+        stats_history = [item for item in self._load_stats_history() if self._is_history_completed(item)]
         annual_history_count = sum(item.get("source") == "annual" for item in stats_history)
         return {
             "summary": {
@@ -2897,6 +2897,22 @@ class SmartMoviePushTest(_PluginBase):
             return {"success": False, "locked": True, "message": "插件未解锁"}
         return {"success": True, "data": self._ui_status_data()}
 
+    @staticmethod
+    def _is_history_completed(item: Any) -> bool:
+        """仅将已下载完成、MP 已整理（移动改名）或 Emby 已入库的条目计入「下载记录」，与「正在下载」互斥。"""
+        if not isinstance(item, dict):
+            return False
+        if (
+            item.get("download_completed_at")
+            or item.get("organized_at")
+            or item.get("in_emby")
+            or item.get("emby_verified_at")
+        ):
+            return True
+        return str(item.get("status") or "").strip().lower() in {
+            "completed", "downloaded", "organized", "ingested", "in_emby",
+        }
+
     def _api_secure_history(self, payload: dict = Body(default={})) -> dict:
         payload = payload or {}
         if not self._valid_access_token(payload.get("access_token")):
@@ -2914,7 +2930,8 @@ class SmartMoviePushTest(_PluginBase):
         if source not in {"all", "annual", "non_annual"}:
             return {"success": False, "message": "未知的下载记录来源"}
         history = [item for item in self._load_stats_history()
-                   if source == "all" or (item.get("source") == "annual") == (source == "annual")]
+                   if self._is_history_completed(item)
+                   and (source == "all" or (item.get("source") == "annual") == (source == "annual"))]
         dated = []
         for item in history:
             submitted_at = self._parse_history_time(item.get("submitted_at"), timezone)
@@ -6590,9 +6607,17 @@ class SmartMoviePushTest(_PluginBase):
 
     @eventmanager.register(EventType.TransferComplete)
     def transfer_complete(self, event: Event):
-        """仅记录 MoviePilot 整理完成；Emby 入库由定时核验确认。"""
+        """MoviePilot 整理（移动改名/刮削）完成瞬间：实时标记豆瓣片库已入库，并更新本插件下载记录状态。"""
         data = event.event_data or {}
         media = data.get("mediainfo")
+        # 无论来源是不是本插件，只要 MP 完成了该电影的移动改名整理，立刻在豆瓣片库标记已入库，防止下一轮重复下载
+        try:
+            mt = getattr(media, "type", None) if media else None
+            tid_val = getattr(media, "tmdb_id", None) if media else None
+            if tid_val and (mt is None or mt == MediaType.MOVIE or str(mt) in ("电影", "MediaType.MOVIE", "movie")):
+                self._get_catalog_db().mark_in_emby(tmdb_id=int(tid_val), in_emby=1)
+        except Exception as err:
+            logger.debug(f"TransferComplete 实时标记豆瓣片库跳过：{err}")
         download_hash = str(data.get("download_hash") or "").strip().lower()
         if not download_hash:
             return
@@ -7607,18 +7632,24 @@ class SmartMoviePushTest(_PluginBase):
                 trace("媒体库索引", "完整媒体库索引暂不可用，自动下载暂缓，避免重复提交", "warning")
                 if auto_mode:
                     return
-            exclude_ids = set(pushed_ids) | set(suppressed_ids) | set(no_resource_ids)
+            try:
+                active_mp_ids = self._mp_active_movie_ids(DownloadChain().downloading() or [])
+            except Exception as err:
+                active_mp_ids = set()
+                trace("下载核对", f"MoviePilot 正在下载列表暂不可用：{type(err).__name__}", "warning")
+            with self._queue_lock:
+                queued_ids = {
+                    str(q.get("tmdb_id"))
+                    for q in (self._load_download_queue() or [])
+                    if isinstance(q, dict) and q.get("tmdb_id")
+                }
+            exclude_ids = set(pushed_ids) | set(suppressed_ids) | set(no_resource_ids) | set(active_mp_ids) | queued_ids
             if library_snapshot:
                 exclude_ids.update(library_snapshot.get("tmdb_ids") or set())
             buckets = ({"monthly": [MediaInfo(tmdb_info=item["info"])
                                     for item in month_task.get("candidates") or [] if item.get("info")]
                        } if month_task else self._candidate_buckets(scan_history, exclude_ids=exclude_ids))
             trace("候选获取", "；".join(f"{name} {len(items)} 部" for name, items in buckets.items()))
-            try:
-                active_mp_ids = self._mp_active_movie_ids(DownloadChain().downloading() or [])
-            except Exception as err:
-                active_mp_ids = set()
-                trace("下载核对", f"MoviePilot 正在下载列表暂不可用：{type(err).__name__}", "warning")
             if month_task:
                 plans = [("monthly", target)]
             else:
@@ -7692,6 +7723,9 @@ class SmartMoviePushTest(_PluginBase):
                         with self._queue_lock:
                             self._remove_queued_movie(tmdb_id, "MoviePilot 已在下载")
                         trace("下载跳过", f"{media.title_year}：MoviePilot 已在下载")
+                        continue
+                    if tmdb_id in queued_ids:
+                        trace("下载跳过", f"{media.title_year}：已在等候下载队列中")
                         continue
                     if tmdb_id in pushed_ids:
                         stats["pushed"] += 1
