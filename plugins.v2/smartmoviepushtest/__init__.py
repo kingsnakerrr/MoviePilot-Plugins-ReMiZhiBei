@@ -101,7 +101,7 @@ class SmartMoviePushTest(_PluginBase):
     plugin_name = "智能下载电影资源_惹咪之北_测试"
     plugin_desc = "基于豆瓣榜单与全分类片库（免登录、防反爬），支持可拖动分组与评分/评价人数筛选，精准映射 TMDB/IMDb 后推送或自动下载。"
     plugin_icon = "Telegram_A.png"
-    plugin_version = "1.1.4"
+    plugin_version = "1.1.5"
     plugin_author = "kingsnakerrr"
     author_url = "https://github.com/kingsnakerrr"
     plugin_config_prefix = "smartmoviepushtest_"
@@ -4165,13 +4165,13 @@ class SmartMoviePushTest(_PluginBase):
             "started_at": datetime.now().isoformat(timespec="seconds"),
         }
         try:
-            return self._search_outcome_inner(tmdb_id, indexers, selected_site_ids, keyword_index=keyword_index, purpose=purpose)
+            return self._search_outcome_inner(tmdb_id, indexers, selected_site_ids, keyword_index=keyword_index, purpose=purpose, bypass_subtitle=bypass_subtitle)
         finally:
             if (self._active_search_probe or {}).get("tmdb_id") == str(tmdb_id):
                 self._active_search_probe = None
 
     def _search_outcome_inner(self, tmdb_id: int, indexers: dict, selected_site_ids: list,
-                              keyword_index: Optional[int] = None, purpose: str = "random") -> "SearchOutcome":
+                              keyword_index: Optional[int] = None, purpose: str = "random", bypass_subtitle: bool = False) -> "SearchOutcome":
         mteam = [indexers[sid] for sid in selected_site_ids
                  if sid in indexers and indexers[sid].get("parser") == "mTorrent"]
         other_sites = [sid for sid in selected_site_ids if sid not in {site["id"] for site in mteam}]
