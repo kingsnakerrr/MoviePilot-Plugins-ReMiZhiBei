@@ -509,7 +509,7 @@ const catalogBusy = ref(false)
 const catalogItems = ref([])
 const catalogTotal = ref(0)
 const catalogPage = ref(1)
-const catalogPageSize = ref(110)
+const catalogPageSize = ref(112)
 const catalogStats = ref({ total: 0, in_emby: 0, not_in_emby: 0, no_resource: 0, db_size_mb: 0 })
 const catalogSync = ref({ running: false, phase: '', percent: 0, message: '', upserted: 0, done_years: 0, total_years: 0 })
 const catalogCountries = ref([{ title: '全部国家/地区', value: 'ALL' }])
@@ -1758,7 +1758,7 @@ onUnmounted(() => {
       </VCard>
     </VDialog>
 
-    <VDialog v-model="catalogWallOpen" max-width="98vw" width="1880" scrollable>
+    <VDialog v-model="catalogWallOpen" max-width="99vw" width="2200" scrollable>
       <VCard class="catalog-wall-dialog">
         <div class="px-4 py-3 border-b" style="flex-shrink: 0;">
           <div class="d-flex align-center justify-space-between mb-2">
@@ -2004,9 +2004,9 @@ onUnmounted(() => {
 .monthly-row-status { width: max-content; max-width: 200px; justify-self: start; white-space: nowrap; }
 @media (max-width: 600px) { .page-switcher { align-items: flex-start; } .page-switcher-tabs { gap: 4px; } .page-switcher-tabs :deep(.v-btn) { min-width: 0; padding: 0 8px; font-size: 12px; } .monthly-movie-row { grid-template-columns: 28px 44px minmax(0, 1fr); gap: 8px; padding: 8px; } .monthly-row-poster { width: 44px; height: 62px; } .monthly-row-score { grid-column: 3; width: auto; } .monthly-row-status { grid-column: 3; } .monthly-row-votes { display: none; } }
 .catalog-wall-dialog { max-height: 90dvh; }
-.mp-poster-grid { display: grid; grid-template-columns: repeat(11, minmax(0, 1fr)); gap: 10px; }
-@media (max-width: 1500px) { .mp-poster-grid { grid-template-columns: repeat(9, minmax(0, 1fr)); } }
-@media (max-width: 1200px) { .mp-poster-grid { grid-template-columns: repeat(7, minmax(0, 1fr)); } }
+.mp-poster-grid { display: grid; grid-template-columns: repeat(14, minmax(0, 1fr)); gap: 8px; }
+@media (max-width: 1600px) { .mp-poster-grid { grid-template-columns: repeat(11, minmax(0, 1fr)); } }
+@media (max-width: 1200px) { .mp-poster-grid { grid-template-columns: repeat(8, minmax(0, 1fr)); } }
 @media (max-width: 860px) { .mp-poster-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
 @media (max-width: 540px) { .mp-poster-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .mp-poster-card { position: relative; aspect-ratio: 2 / 3; border-radius: 10px; overflow: hidden; cursor: pointer; background: rgba(var(--v-theme-on-surface), .08); box-shadow: 0 4px 12px rgba(0, 0, 0, .28); transition: transform .2s ease, box-shadow .2s ease; }

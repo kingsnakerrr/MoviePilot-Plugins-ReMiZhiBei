@@ -765,7 +765,7 @@ const catalogBusy = ref(false);
 const catalogItems = ref([]);
 const catalogTotal = ref(0);
 const catalogPage = ref(1);
-const catalogPageSize = ref(110);
+const catalogPageSize = ref(112);
 const catalogStats = ref({ total: 0, in_emby: 0, not_in_emby: 0, no_resource: 0, db_size_mb: 0 });
 const catalogSync = ref({ running: false, phase: '', percent: 0, message: '', upserted: 0, done_years: 0, total_years: 0 });
 const catalogCountries = ref([{ title: '全部国家/地区', value: 'ALL' }]);
@@ -4212,8 +4212,8 @@ return (_ctx, _cache) => {
             _createVNode(_component_VDialog, {
               modelValue: catalogWallOpen.value,
               "onUpdate:modelValue": _cache[134] || (_cache[134] = $event => ((catalogWallOpen).value = $event)),
-              "max-width": "98vw",
-              width: "1880",
+              "max-width": "99vw",
+              width: "2200",
               scrollable: ""
             }, {
               default: _withCtx(() => [
@@ -4987,6 +4987,6 @@ return (_ctx, _cache) => {
 }
 
 };
-const Page = /*#__PURE__*/_export_sfc(_sfc_main, [['__scopeId',"data-v-a7ae4fc8"]]);
+const Page = /*#__PURE__*/_export_sfc(_sfc_main, [['__scopeId',"data-v-0d514322"]]);
 
 export { Page as default };
