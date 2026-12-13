@@ -126,5 +126,19 @@
       "v1.0.1": "初始版本：在 MoviePilot 插件页展示同机 Emby Telegram 通知服务状态与控制台入口。"
     },
     "v3": true
+  },
+  "SmartMoviePushTest": {
+    "name": "智能下载电影资源_惹咪之北_测试",
+    "description": "基于豆瓣榜单与全分类片库（免登录、防反爬），支持可拖动分组与评分/评价人数筛选，精准映射 TMDB/IMDb 后推送或自动下载。",
+    "labels": "推荐,电影,下载,豆瓣",
+    "version": "1.0.0",
+    "icon": "https://raw.githubusercontent.com/jxxghp/MoviePilot-Plugins/main/icons/Telegram_A.png",
+    "author": "kingsnakerrr",
+    "level": 1,
+    "v2": true,
+    "v3": true,
+    "history": {
+      "v1.0.0": "全新独立测试版：接入 MoviePilot 内置豆瓣片库（21种类型+22个地区+热映/热门/Top250），新增「选片分组与排序」可拖动弹窗（4组独立设分配数/豆瓣分/评价人数），按需精准映射 TMDB/IMDb 后再搜 PT，不浪费馒头额度。"
+    }
   }
 }
