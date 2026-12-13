@@ -618,8 +618,31 @@ function ensureCatalogPoll() {
   }, 3000)
 }
 
+const catalogBusyAction = ref('')
+const catalogWallBodyRef = ref(null)
+const isQuickSyncRunning = computed(() =>
+  catalogBusyAction.value === 'quick' || (Boolean(catalogSync.value?.running) && catalogSync.value?.params?.mode === 'quick')
+)
+const isYearsSyncRunning = computed(() =>
+  catalogBusyAction.value === 'years' || (Boolean(catalogSync.value?.running) && catalogSync.value?.params?.mode !== 'quick')
+)
+
+async function goCatalogPage(nextPage) {
+  const maxPage = Math.max(1, Math.ceil(catalogTotal.value / catalogPageSize.value))
+  const target = Math.max(1, Math.min(maxPage, Number(nextPage || 1)))
+  if (target === catalogPage.value) return
+  catalogPage.value = target
+  await loadCatalog(false)
+  const el = catalogWallBodyRef.value?.$el || catalogWallBodyRef.value
+  if (el && typeof el.scrollTo === 'function') {
+    el.scrollTo({ top: 0, behavior: 'smooth' })
+  } else if (el) {
+    el.scrollTop = 0
+  }
+}
+
 async function startCatalogSync() {
-  loading.value = true
+  catalogBusyAction.value = 'years'
   error.value = ''
   try {
     const response = await props.api.post('plugin/SmartMoviePushTest/ui_action', {
@@ -641,12 +664,12 @@ async function startCatalogSync() {
   } catch (err) {
     error.value = err?.message || '启动拉取失败'
   } finally {
-    loading.value = false
+    if (catalogBusyAction.value === 'years') catalogBusyAction.value = ''
   }
 }
 
 async function startCatalogRecentRefresh() {
-  loading.value = true
+  catalogBusyAction.value = 'quick'
   error.value = ''
   try {
     const years = Math.max(1, Math.min(Number(catalogRefreshYears.value || 5), 80))
@@ -667,12 +690,12 @@ async function startCatalogRecentRefresh() {
   } catch (err) {
     error.value = err?.message || '启动刷新失败'
   } finally {
-    loading.value = false
+    if (catalogBusyAction.value === 'quick') catalogBusyAction.value = ''
   }
 }
 
 async function cancelCatalogSync() {
-  loading.value = true
+  catalogBusyAction.value = 'cancel'
   try {
     const response = await props.api.post('plugin/SmartMoviePushTest/ui_action', {
       action: 'catalog_sync_cancel',
@@ -682,12 +705,12 @@ async function cancelCatalogSync() {
     if (body?.data) catalogSync.value = body.data
     message.value = body?.message || '已请求取消拉取任务'
   } finally {
-    loading.value = false
+    if (catalogBusyAction.value === 'cancel') catalogBusyAction.value = ''
   }
 }
 
 async function syncCatalogEmby() {
-  loading.value = true
+  catalogBusyAction.value = 'sync_emby'
   error.value = ''
   try {
     const response = await props.api.post('plugin/SmartMoviePushTest/ui_action', {
@@ -702,12 +725,12 @@ async function syncCatalogEmby() {
     message.value = body?.message || '媒体库同步完成'
     await loadCatalog(false)
   } finally {
-    loading.value = false
+    if (catalogBusyAction.value === 'sync_emby') catalogBusyAction.value = ''
   }
 }
 
 async function backupCatalogDb() {
-  loading.value = true
+  catalogBusyAction.value = 'backup'
   error.value = ''
   try {
     const response = await props.api.post('plugin/SmartMoviePushTest/ui_action', {
@@ -722,7 +745,7 @@ async function backupCatalogDb() {
     if (body?.data?.stats) catalogStats.value = body.data.stats
     message.value = body?.message || '数据库备份成功'
   } finally {
-    loading.value = false
+    if (catalogBusyAction.value === 'backup') catalogBusyAction.value = ''
   }
 }
 
@@ -823,7 +846,7 @@ async function pruneCatalogMovies() {
   if (!window.confirm(`确认清理片库中 ${desc} 的影片（${catalogPruneForm.value.keep_in_emby ? '保留已入库影片' : '包含已入库影片'}）吗？`)) {
     return
   }
-  loading.value = true
+  catalogBusyAction.value = 'prune'
   error.value = ''
   try {
     const response = await props.api.post('plugin/SmartMoviePushTest/ui_action', {
@@ -841,7 +864,7 @@ async function pruneCatalogMovies() {
     message.value = body?.message || '清理完成'
     if (body?.data?.stats) catalogStats.value = body.data.stats
   } finally {
-    loading.value = false
+    if (catalogBusyAction.value === 'prune') catalogBusyAction.value = ''
   }
 }
 
@@ -849,7 +872,7 @@ async function clearCatalogAll() {
   if (!window.confirm('确认清空整个本地豆瓣电影片库吗？清空后不会影响 Emby 已入库影片，可随时重新按新门槛拉取。')) {
     return
   }
-  loading.value = true
+  catalogBusyAction.value = 'clear'
   error.value = ''
   try {
     const response = await props.api.post('plugin/SmartMoviePushTest/ui_action', {
@@ -866,7 +889,7 @@ async function clearCatalogAll() {
     catalogItems.value = []
     catalogTotal.value = 0
   } finally {
-    loading.value = false
+    if (catalogBusyAction.value === 'clear') catalogBusyAction.value = ''
   }
 }
 
@@ -1459,8 +1482,8 @@ onUnmounted(() => {
         <div class="text-h6">本地豆瓣电影片库（免登录 · 全分类）</div>
         <div class="d-flex flex-wrap ga-2">
           <VBtn color="primary" variant="flat" prepend-icon="mdi-view-grid" @click="openCatalogWall">打开豆瓣片库海报墙</VBtn>
-          <VBtn variant="tonal" color="success" :loading="loading" @click="syncCatalogEmby">立即核对媒体库</VBtn>
-          <VBtn variant="tonal" color="info" :loading="loading" @click="backupCatalogDb">备份数据库</VBtn>
+          <VBtn variant="tonal" color="success" :loading="catalogBusyAction === 'sync_emby'" @click="syncCatalogEmby">{{ catalogBusyAction === 'sync_emby' ? '核对中…' : '立即核对媒体库' }}</VBtn>
+          <VBtn variant="tonal" color="info" :loading="catalogBusyAction === 'backup'" @click="backupCatalogDb">{{ catalogBusyAction === 'backup' ? '备份中…' : '备份数据库' }}</VBtn>
         </div>
       </div>
       <div class="text-caption text-medium-emphasis mb-3">数据持久化在 /config/smartmoviepush_catalog.db（升级不丢失，仅存元数据、海报走 CDN 懒加载）；已兼容 Emby 与 YiYi Media，每 10 分钟自动核对新增与删除并在海报右上角打圆圈标。</div>
@@ -1474,33 +1497,37 @@ onUnmounted(() => {
       <div class="monthly-task-row pa-3 mb-3">
         <div class="text-subtitle-2 font-weight-bold mb-2">快速同步豆瓣榜单（正在热映 + 豆瓣热门 + Top250 + 最新热度；每日 04:10 自动增量更新）</div>
         <div class="d-flex flex-wrap align-center ga-2">
-          <VBtn v-if="!catalogSync.running" color="success" variant="tonal" :loading="loading" @click="startCatalogRecentRefresh">⚡ 一键快速同步豆瓣榜单（约 20 秒）</VBtn>
-          <VBtn v-else color="error" variant="flat" :loading="loading" @click="cancelCatalogSync">取消同步任务</VBtn>
+          <VBtn color="success" variant="tonal" :loading="isQuickSyncRunning" :disabled="isYearsSyncRunning || catalogBusyAction === 'prune' || catalogBusyAction === 'clear'" @click="startCatalogRecentRefresh">{{ isQuickSyncRunning ? '快速同步中…' : '⚡ 一键快速同步豆瓣榜单（约 20 秒）' }}</VBtn>
+          <VBtn v-if="isQuickSyncRunning && catalogSync.running" color="error" variant="flat" size="small" :loading="catalogBusyAction === 'cancel'" @click="cancelCatalogSync">取消同步</VBtn>
+        </div>
+        <div v-if="(isQuickSyncRunning || (!catalogSync.running && catalogSync.params?.mode === 'quick' && catalogSync.message))" class="mt-3">
+          <VProgressLinear v-if="isQuickSyncRunning" :model-value="catalogSync.percent || 0" color="success" height="6" rounded class="mb-1" />
+          <div class="text-caption text-medium-emphasis">{{ catalogSync.phase ? `[${catalogSync.phase}] ` : '' }}{{ catalogSync.message || '正在同步豆瓣榜单…' }}</div>
         </div>
       </div>
       <div class="monthly-task-row pa-3">
         <div class="text-subtitle-2 font-weight-bold mb-2">按年份全量拉取豆瓣片库（支持 1950~今年，每年最多拉取 500 部豆瓣热门，支持最低评分与评价人数过滤，随时可取消）</div>
-        <div class="d-flex flex-wrap align-center ga-2">
-          <VTextField v-model="catalogSyncForm.min_score" label="拉取最低豆瓣分(留空不限)" type="number" step="0.1" density="compact" hide-details style="max-width: 185px" :disabled="catalogSync.running" />
-          <VTextField v-model="catalogSyncForm.min_votes" label="最低评价人数(留空不限)" type="number" density="compact" hide-details style="max-width: 185px" :disabled="catalogSync.running" />
-          <VTextField v-model="catalogSyncForm.start_year" label="起始年份(默认1950)" type="number" density="compact" hide-details style="max-width: 165px" :disabled="catalogSync.running" />
-          <VTextField v-model="catalogSyncForm.end_year" label="结束年份(默认今年)" type="number" density="compact" hide-details style="max-width: 165px" :disabled="catalogSync.running" />
-          <VBtn v-if="!catalogSync.running" color="primary" variant="tonal" :loading="loading" @click="startCatalogSync">开始按年份拉取入库</VBtn>
-          <VBtn v-else color="error" variant="flat" :loading="loading" @click="cancelCatalogSync">取消拉取任务</VBtn>
+        <div class="d-flex flex-wrap align-center ga-2 catalog-form-row">
+          <VTextField v-model="catalogSyncForm.min_score" label="拉取最低豆瓣分(留空不限)" type="number" step="0.1" density="compact" hide-details class="catalog-field" :disabled="catalogSync.running" />
+          <VTextField v-model="catalogSyncForm.min_votes" label="最低评价人数(留空不限)" type="number" density="compact" hide-details class="catalog-field" :disabled="catalogSync.running" />
+          <VTextField v-model="catalogSyncForm.start_year" label="起始年份(默认1950)" type="number" density="compact" hide-details class="catalog-field-sm" :disabled="catalogSync.running" />
+          <VTextField v-model="catalogSyncForm.end_year" label="结束年份(默认今年)" type="number" density="compact" hide-details class="catalog-field-sm" :disabled="catalogSync.running" />
+          <VBtn color="primary" variant="tonal" :loading="isYearsSyncRunning" :disabled="isQuickSyncRunning || catalogBusyAction === 'prune' || catalogBusyAction === 'clear'" @click="startCatalogSync">{{ isYearsSyncRunning ? '全量拉取中…' : '开始按年份拉取入库' }}</VBtn>
+          <VBtn v-if="isYearsSyncRunning && catalogSync.running" color="error" variant="flat" size="small" :loading="catalogBusyAction === 'cancel'" @click="cancelCatalogSync">取消拉取</VBtn>
         </div>
-        <div v-if="catalogSync.running || catalogSync.message" class="mt-3">
-          <VProgressLinear v-if="catalogSync.running" :model-value="catalogSync.percent || 0" color="primary" height="6" rounded class="mb-1" />
-          <div class="text-caption text-medium-emphasis">{{ catalogSync.phase ? `[${catalogSync.phase}] ` : '' }}{{ catalogSync.message }}</div>
+        <div v-if="(isYearsSyncRunning || (!catalogSync.running && catalogSync.params?.mode !== 'quick' && catalogSync.message))" class="mt-3">
+          <VProgressLinear v-if="isYearsSyncRunning" :model-value="catalogSync.percent || 0" color="primary" height="6" rounded class="mb-1" />
+          <div class="text-caption text-medium-emphasis">{{ catalogSync.phase ? `[${catalogSync.phase}] ` : '' }}{{ catalogSync.message || '正在按年份拉取豆瓣片库…' }}</div>
         </div>
       </div>
       <div class="monthly-task-row pa-3 mt-3">
         <div class="text-subtitle-2 font-weight-bold mb-2">清理与重置片库（调试门槛专用；只清理本地豆瓣片库记录，不会删除 Emby 电影）</div>
-        <div class="d-flex flex-wrap align-center ga-2">
-          <VTextField v-model="catalogPruneForm.min_score" label="删除低于豆瓣分(留空不限)" type="number" step="0.1" density="compact" hide-details style="max-width: 195px" :disabled="catalogSync.running" />
-          <VTextField v-model="catalogPruneForm.min_votes" label="删除低于评价人数(留空不限)" type="number" density="compact" hide-details style="max-width: 205px" :disabled="catalogSync.running" />
+        <div class="d-flex flex-wrap align-center ga-2 catalog-form-row">
+          <VTextField v-model="catalogPruneForm.min_score" label="删除低于豆瓣分(留空不限)" type="number" step="0.1" density="compact" hide-details class="catalog-field" :disabled="catalogSync.running || catalogBusyAction === 'prune' || catalogBusyAction === 'clear'" />
+          <VTextField v-model="catalogPruneForm.min_votes" label="删除低于评价人数(留空不限)" type="number" density="compact" hide-details class="catalog-field" :disabled="catalogSync.running || catalogBusyAction === 'prune' || catalogBusyAction === 'clear'" />
           <VSwitch v-model="catalogPruneForm.keep_in_emby" label="保留已入库" color="success" density="compact" hide-details :disabled="catalogSync.running" />
-          <VBtn color="warning" variant="tonal" :loading="loading" :disabled="catalogSync.running" @click="pruneCatalogMovies">按条件清理</VBtn>
-          <VBtn color="error" variant="tonal" :loading="loading" :disabled="catalogSync.running" @click="clearCatalogAll">清空整个片库</VBtn>
+          <VBtn color="warning" variant="tonal" :loading="catalogBusyAction === 'prune'" :disabled="catalogSync.running || catalogBusyAction === 'clear'" @click="pruneCatalogMovies">{{ catalogBusyAction === 'prune' ? '清理中…' : '按条件清理' }}</VBtn>
+          <VBtn color="error" variant="tonal" :loading="catalogBusyAction === 'clear'" :disabled="catalogSync.running || catalogBusyAction === 'prune'" @click="clearCatalogAll">{{ catalogBusyAction === 'clear' ? '清空中…' : '清空整个片库' }}</VBtn>
         </div>
       </div>
     </VCard>
@@ -1760,7 +1787,7 @@ onUnmounted(() => {
 
     <VDialog v-model="catalogWallOpen" max-width="99vw" width="2200" scrollable>
       <VCard class="catalog-wall-dialog">
-        <div class="px-4 py-3 border-b" style="flex-shrink: 0;">
+        <div class="px-4 py-3 border-b catalog-wall-header" style="flex-shrink: 0;">
           <div class="d-flex align-center justify-space-between mb-2">
             <div class="d-flex flex-wrap align-center ga-2">
               <span class="text-h6 font-weight-bold">豆瓣电影片库海报墙</span>
@@ -1785,17 +1812,17 @@ onUnmounted(() => {
               <VBtn size="small" variant="text" :disabled="!catalogSelected.length" @click="catalogSelected = []">清空选择</VBtn>
               <VBtn size="small" color="success" variant="flat" :disabled="!catalogSelected.length" :loading="loading" @click="queueCatalogMovies(catalogSelected, false)">加入等候下载（{{ catalogSelected.length }} 部）</VBtn>
               <VBtn size="small" color="warning" variant="flat" :disabled="!catalogSelected.length" :loading="loading" @click="queueCatalogMovies(catalogSelected, true)">⚡ 插队优先下载（{{ catalogSelected.length }} 部）</VBtn>
-              <VBtn size="small" variant="tonal" color="success" :loading="loading" @click="syncCatalogEmby">刷新媒体库标记</VBtn>
+              <VBtn size="small" variant="tonal" color="success" :loading="catalogBusyAction === 'sync_emby'" @click="syncCatalogEmby">{{ catalogBusyAction === 'sync_emby' ? '刷新中…' : '刷新媒体库标记' }}</VBtn>
               <VBtn size="small" variant="tonal" color="error" @click="dialog = 'suppressed'">不再推送列表（{{ state.suppressed.length }}）</VBtn>
             </div>
             <div class="d-flex align-center ga-2">
               <span class="text-caption text-medium-emphasis">共匹配 {{ catalogTotal }} 部 · 第 {{ catalogPage }} / {{ Math.max(1, Math.ceil(catalogTotal / catalogPageSize)) }} 页</span>
-              <VBtn v-if="catalogTotal > catalogPageSize" size="x-small" variant="tonal" :disabled="catalogBusy || catalogPage <= 1" @click="catalogPage--; loadCatalog(false)">上一页</VBtn>
-              <VBtn v-if="catalogTotal > catalogPageSize" size="x-small" variant="tonal" :disabled="catalogBusy || catalogPage * catalogPageSize >= catalogTotal" @click="catalogPage++; loadCatalog(false)">下一页</VBtn>
+              <VBtn v-if="catalogTotal > catalogPageSize" size="x-small" variant="tonal" :disabled="catalogBusy || catalogPage <= 1" @click="goCatalogPage(catalogPage - 1)">上一页</VBtn>
+              <VBtn v-if="catalogTotal > catalogPageSize" size="x-small" variant="tonal" :disabled="catalogBusy || catalogPage * catalogPageSize >= catalogTotal" @click="goCatalogPage(catalogPage + 1)">下一页</VBtn>
             </div>
           </div>
         </div>
-        <VCardText class="pa-4">
+        <VCardText ref="catalogWallBodyRef" class="pa-4 catalog-wall-body">
           <VAlert v-if="error" type="error" variant="tonal" density="compact" class="mb-3" closable @click:close="error = ''">{{ error }}</VAlert>
           <VAlert v-if="message" type="success" variant="tonal" density="compact" class="mb-3" closable @click:close="message = ''">{{ message }}</VAlert>
           <div v-if="catalogBusy && !catalogItems.length" class="text-center text-medium-emphasis pa-10">正在加载电影片库...</div>
@@ -1829,9 +1856,9 @@ onUnmounted(() => {
             </div>
           </div>
           <div v-if="catalogTotal > catalogPageSize" class="d-flex align-center justify-end ga-2 mt-4">
-            <VBtn size="small" variant="tonal" :disabled="catalogBusy || catalogPage <= 1" @click="catalogPage--; loadCatalog(false)">上一页</VBtn>
+            <VBtn size="small" variant="tonal" :disabled="catalogBusy || catalogPage <= 1" @click="goCatalogPage(catalogPage - 1)">上一页</VBtn>
             <span class="text-caption">第 {{ catalogPage }} / {{ Math.max(1, Math.ceil(catalogTotal / catalogPageSize)) }} 页</span>
-            <VBtn size="small" variant="tonal" :disabled="catalogBusy || catalogPage * catalogPageSize >= catalogTotal" @click="catalogPage++; loadCatalog(false)">下一页</VBtn>
+            <VBtn size="small" variant="tonal" :disabled="catalogBusy || catalogPage * catalogPageSize >= catalogTotal" @click="goCatalogPage(catalogPage + 1)">下一页</VBtn>
           </div>
         </VCardText>
       </VCard>
@@ -1969,15 +1996,32 @@ onUnmounted(() => {
 }
 .telegram-settings-row { margin-bottom: 4px !important; }
 .access-lock-card { max-width: 520px; }
+.catalog-field { max-width: 195px; min-width: 145px; flex: 1 1 160px; }
+.catalog-field-sm { max-width: 165px; min-width: 120px; flex: 1 1 130px; }
 @media (max-width: 960px) {
   .status-grid {
-    grid-template-columns: repeat(7, minmax(185px, 1fr));
-    overflow-x: auto;
-    padding-bottom: 6px;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
   }
-  .disk-guard-item { grid-column: span 3; }
+  .disk-guard-item { grid-column: 1 / -1; }
   .disk-controls-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .disk-rule-text { width: 100%; margin-left: 0; }
+}
+@media (max-width: 600px) {
+  .status-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+  }
+  .status-card {
+    min-height: 92px;
+    padding: 10px !important;
+  }
+  .disk-controls-grid { grid-template-columns: 1fr; }
+  .catalog-field, .catalog-field-sm { max-width: 100%; flex: 1 1 calc(50% - 8px); }
+  .catalog-wall-dialog { max-height: 96dvh !important; }
+  .catalog-wall-header { padding: 8px 10px !important; max-height: 44dvh; overflow-y: auto; }
+  .catalog-wall-body { padding: 10px !important; }
+  .mp-poster-grid { grid-template-columns: repeat(3, minmax(0, 1fr)) !important; gap: 6px !important; }
 }
 .list-card { cursor: pointer; transition: border-color .2s, transform .2s; }
 .list-card:hover { border-color: rgb(var(--v-theme-primary)); transform: translateY(-2px); }
