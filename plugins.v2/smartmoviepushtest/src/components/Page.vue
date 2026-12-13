@@ -192,6 +192,15 @@ const historyDateOptions = computed(() => [
   ...(historyView.value.dates || []).map(date => ({ title: date, value: date })),
 ])
 const suppressedSearch = ref('')
+const sortedSuppressed = computed(() => {
+  const list = Array.isArray(state.value?.suppressed) ? [...state.value.suppressed] : []
+  return list.sort((a, b) => {
+    const ta = String(a?.suppressed_at || a?.created_at || a?.time || a?.at || '')
+    const tb = String(b?.suppressed_at || b?.created_at || b?.time || b?.at || '')
+    if (tb !== ta) return tb.localeCompare(ta)
+    return Number(b?.tmdb_id || 0) - Number(a?.tmdb_id || 0)
+  })
+})
 const logSearch = ref('')
 const logSource = ref('random')
 const logsRefreshing = ref(false)
@@ -500,7 +509,7 @@ const catalogBusy = ref(false)
 const catalogItems = ref([])
 const catalogTotal = ref(0)
 const catalogPage = ref(1)
-const catalogPageSize = ref(48)
+const catalogPageSize = ref(110)
 const catalogStats = ref({ total: 0, in_emby: 0, not_in_emby: 0, no_resource: 0, db_size_mb: 0 })
 const catalogSync = ref({ running: false, phase: '', percent: 0, message: '', upserted: 0, done_years: 0, total_years: 0 })
 const catalogCountries = ref([{ title: '全部国家/地区', value: 'ALL' }])
@@ -1693,8 +1702,8 @@ onUnmounted(() => {
         <VDialogCloseBtn @click="dialog = ''" />
         <VCardText>
           <div class="d-flex ga-2 mb-3"><VTextField v-model="suppressedSearch" label="搜索影片" prepend-inner-icon="mdi-magnify" clearable hide-details /><VBtn color="error" variant="tonal" @click="runAction('clear_suppressed')">批量取消</VBtn></div>
-          <VDataTable :headers="suppressedHeaders" :items="state.suppressed" :search="suppressedSearch" :items-per-page="20" :items-per-page-options="pageSizes" item-value="tmdb_id" density="compact" hover>
-            <template #item.actions="{ item }"><VBtn size="small" color="warning" variant="tonal" @click="runAction('remove_suppressed', { tmdb_id: item.douban_id })">取消排除</VBtn></template>
+          <VDataTable :headers="suppressedHeaders" :items="sortedSuppressed" :search="suppressedSearch" :items-per-page="20" :items-per-page-options="pageSizes" item-value="tmdb_id" density="compact" hover>
+            <template #item.actions="{ item }"><VBtn size="small" color="warning" variant="tonal" @click="runAction('remove_suppressed', { tmdb_id: item.tmdb_id || item.douban_id })">取消排除</VBtn></template>
           </VDataTable>
         </VCardText>
       </VCard>
@@ -1749,39 +1758,46 @@ onUnmounted(() => {
       </VCard>
     </VDialog>
 
-    <VDialog v-model="catalogWallOpen" max-width="94vw" width="1420" scrollable>
+    <VDialog v-model="catalogWallOpen" max-width="98vw" width="1880" scrollable>
       <VCard class="catalog-wall-dialog">
-        <div class="d-flex align-center justify-space-between px-4 py-3 border-b">
-          <div class="d-flex flex-wrap align-center ga-2">
-            <span class="text-h6 font-weight-bold">电影片库海报墙</span>
-            <VChip size="x-small" variant="tonal" color="primary">总收录 {{ catalogStats.total || 0 }}</VChip>
-            <VChip size="x-small" variant="tonal" color="success">已入库 {{ catalogStats.in_emby || 0 }}</VChip>
-            <VChip size="x-small" variant="tonal" color="warning">未入库 {{ catalogStats.not_in_emby || 0 }}</VChip>
+        <div class="px-4 py-3 border-b" style="flex-shrink: 0;">
+          <div class="d-flex align-center justify-space-between mb-2">
+            <div class="d-flex flex-wrap align-center ga-2">
+              <span class="text-h6 font-weight-bold">豆瓣电影片库海报墙</span>
+              <VChip size="x-small" variant="tonal" color="primary">总收录 {{ catalogStats.total || 0 }}</VChip>
+              <VChip size="x-small" variant="tonal" color="success">已入库 {{ catalogStats.in_emby || 0 }}</VChip>
+              <VChip size="x-small" variant="tonal" color="warning">未入库 {{ catalogStats.not_in_emby || 0 }}</VChip>
+            </div>
+            <VBtn icon="mdi-close" variant="text" size="small" @click="catalogWallOpen = false" />
           </div>
-          <VBtn icon="mdi-close" variant="text" size="small" @click="catalogWallOpen = false" />
-        </div>
-        <VCardText class="pa-4">
-          <VAlert v-if="error" type="error" variant="tonal" density="compact" class="mb-3" closable @click:close="error = ''">{{ error }}</VAlert>
-          <VAlert v-if="message" type="success" variant="tonal" density="compact" class="mb-3" closable @click:close="message = ''">{{ message }}</VAlert>
-          <div class="d-flex flex-wrap align-center ga-2 mb-3">
+          <div class="d-flex flex-wrap align-center ga-2 mb-2">
             <VTextField v-model="catalogFilter.year" label="年份(留空全部)" type="number" density="compact" hide-details style="max-width: 130px" @update:model-value="loadCatalog(true)" />
-            <VSelect v-model="catalogFilter.country" :items="catalogCountries" item-title="title" item-value="value" label="国家/地区" density="compact" hide-details style="min-width: 145px; max-width: 170px" @update:model-value="loadCatalog(true)" />
-            <VSelect v-model="catalogFilter.genre" :items="catalogGenres" item-title="title" item-value="value" label="类型" density="compact" hide-details style="min-width: 125px; max-width: 150px" @update:model-value="loadCatalog(true)" />
-            <VSelect v-model="catalogFilter.emby_filter" :items="catalogEmbyOptions" item-title="title" item-value="value" label="入库状态" density="compact" hide-details style="min-width: 130px; max-width: 150px" @update:model-value="loadCatalog(true)" />
+            <VSelect v-model="catalogFilter.country" :items="catalogCountries" item-title="title" item-value="value" label="国家/地区" density="compact" hide-details style="min-width: 135px; max-width: 165px" @update:model-value="loadCatalog(true)" />
+            <VSelect v-model="catalogFilter.genre" :items="catalogGenres" item-title="title" item-value="value" label="类型" density="compact" hide-details style="min-width: 120px; max-width: 145px" @update:model-value="loadCatalog(true)" />
+            <VSelect v-model="catalogFilter.emby_filter" :items="catalogEmbyOptions" item-title="title" item-value="value" label="入库状态" density="compact" hide-details style="min-width: 125px; max-width: 145px" @update:model-value="loadCatalog(true)" />
             <VTextField v-model="catalogFilter.min_score" label="最低评分" type="number" step="0.1" density="compact" hide-details style="max-width: 105px" @update:model-value="loadCatalog(true)" />
-            <VSelect v-model="catalogFilter.sort_by" :items="catalogSortOptions" item-title="title" item-value="value" label="排序" density="compact" hide-details style="min-width: 145px; max-width: 170px" @update:model-value="loadCatalog(true)" />
-            <VTextField v-model="catalogFilter.search" label="搜索片名 / TMDB ID" prepend-inner-icon="mdi-magnify" clearable density="compact" hide-details style="min-width: 185px" @update:model-value="onCatalogSearchInput" />
+            <VSelect v-model="catalogFilter.sort_by" :items="catalogSortOptions" item-title="title" item-value="value" label="排序" density="compact" hide-details style="min-width: 155px; max-width: 185px" @update:model-value="loadCatalog(true)" />
+            <VTextField v-model="catalogFilter.search" label="搜索片名 / 豆瓣 ID" prepend-inner-icon="mdi-magnify" clearable density="compact" hide-details style="min-width: 185px" @update:model-value="onCatalogSearchInput" />
           </div>
-          <div class="d-flex flex-wrap align-center justify-space-between ga-2 mb-3">
+          <div class="d-flex flex-wrap align-center justify-space-between ga-2">
             <div class="d-flex flex-wrap align-center ga-2">
               <VBtn size="small" variant="tonal" :disabled="!catalogItems.some(i => !i.in_emby)" @click="selectCatalogPageUnowned">全选本页未入库</VBtn>
               <VBtn size="small" variant="text" :disabled="!catalogSelected.length" @click="catalogSelected = []">清空选择</VBtn>
               <VBtn size="small" color="success" variant="flat" :disabled="!catalogSelected.length" :loading="loading" @click="queueCatalogMovies(catalogSelected, false)">加入等候下载（{{ catalogSelected.length }} 部）</VBtn>
               <VBtn size="small" color="warning" variant="flat" :disabled="!catalogSelected.length" :loading="loading" @click="queueCatalogMovies(catalogSelected, true)">⚡ 插队优先下载（{{ catalogSelected.length }} 部）</VBtn>
               <VBtn size="small" variant="tonal" color="success" :loading="loading" @click="syncCatalogEmby">刷新媒体库标记</VBtn>
+              <VBtn size="small" variant="tonal" color="error" @click="dialog = 'suppressed'">不再推送列表（{{ state.suppressed.length }}）</VBtn>
             </div>
-            <div class="text-caption text-medium-emphasis">共匹配 {{ catalogTotal }} 部 · 第 {{ catalogPage }} / {{ Math.max(1, Math.ceil(catalogTotal / catalogPageSize)) }} 页</div>
+            <div class="d-flex align-center ga-2">
+              <span class="text-caption text-medium-emphasis">共匹配 {{ catalogTotal }} 部 · 第 {{ catalogPage }} / {{ Math.max(1, Math.ceil(catalogTotal / catalogPageSize)) }} 页</span>
+              <VBtn v-if="catalogTotal > catalogPageSize" size="x-small" variant="tonal" :disabled="catalogBusy || catalogPage <= 1" @click="catalogPage--; loadCatalog(false)">上一页</VBtn>
+              <VBtn v-if="catalogTotal > catalogPageSize" size="x-small" variant="tonal" :disabled="catalogBusy || catalogPage * catalogPageSize >= catalogTotal" @click="catalogPage++; loadCatalog(false)">下一页</VBtn>
+            </div>
           </div>
+        </div>
+        <VCardText class="pa-4">
+          <VAlert v-if="error" type="error" variant="tonal" density="compact" class="mb-3" closable @click:close="error = ''">{{ error }}</VAlert>
+          <VAlert v-if="message" type="success" variant="tonal" density="compact" class="mb-3" closable @click:close="message = ''">{{ message }}</VAlert>
           <div v-if="catalogBusy && !catalogItems.length" class="text-center text-medium-emphasis pa-10">正在加载电影片库...</div>
           <div v-else-if="!catalogItems.length" class="text-center text-medium-emphasis pa-10">
             {{ catalogStats.total ? '当前筛选条件下暂无电影' : '本地电影库尚未拉取数据，请先在「电影片库」页面点击「开始拉取入库」' }}
@@ -1988,8 +2004,9 @@ onUnmounted(() => {
 .monthly-row-status { width: max-content; max-width: 200px; justify-self: start; white-space: nowrap; }
 @media (max-width: 600px) { .page-switcher { align-items: flex-start; } .page-switcher-tabs { gap: 4px; } .page-switcher-tabs :deep(.v-btn) { min-width: 0; padding: 0 8px; font-size: 12px; } .monthly-movie-row { grid-template-columns: 28px 44px minmax(0, 1fr); gap: 8px; padding: 8px; } .monthly-row-poster { width: 44px; height: 62px; } .monthly-row-score { grid-column: 3; width: auto; } .monthly-row-status { grid-column: 3; } .monthly-row-votes { display: none; } }
 .catalog-wall-dialog { max-height: 90dvh; }
-.mp-poster-grid { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 12px; }
-@media (max-width: 1200px) { .mp-poster-grid { grid-template-columns: repeat(6, minmax(0, 1fr)); } }
+.mp-poster-grid { display: grid; grid-template-columns: repeat(11, minmax(0, 1fr)); gap: 10px; }
+@media (max-width: 1500px) { .mp-poster-grid { grid-template-columns: repeat(9, minmax(0, 1fr)); } }
+@media (max-width: 1200px) { .mp-poster-grid { grid-template-columns: repeat(7, minmax(0, 1fr)); } }
 @media (max-width: 860px) { .mp-poster-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
 @media (max-width: 540px) { .mp-poster-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .mp-poster-card { position: relative; aspect-ratio: 2 / 3; border-radius: 10px; overflow: hidden; cursor: pointer; background: rgba(var(--v-theme-on-surface), .08); box-shadow: 0 4px 12px rgba(0, 0, 0, .28); transition: transform .2s ease, box-shadow .2s ease; }
