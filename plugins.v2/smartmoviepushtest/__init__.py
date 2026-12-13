@@ -101,7 +101,7 @@ class SmartMoviePushTest(_PluginBase):
     plugin_name = "智能下载电影资源_惹咪之北_测试"
     plugin_desc = "基于豆瓣榜单与全分类片库（免登录、防反爬），支持可拖动分组与评分/评价人数筛选，精准映射 TMDB/IMDb 后推送或自动下载。"
     plugin_icon = "Telegram_A.png"
-    plugin_version = "1.0.3"
+    plugin_version = "1.1.0"
     plugin_author = "kingsnakerrr"
     author_url = "https://github.com/kingsnakerrr"
     plugin_config_prefix = "smartmoviepushtest_"
@@ -1233,7 +1233,7 @@ class SmartMoviePushTest(_PluginBase):
             return None
 
     def _api_poster_proxy(self, url: str = "") -> Response:
-        """代理豆瓣海报图片（附带豆瓣 Referer，避免浏览器防盗链裂图，严格限制白名单域名）。"""
+        """代理并本地磁盘缓存豆瓣海报（/config/douban_posters/），二次访问毫秒级本地直出，不卡顿。"""
         from urllib.parse import urlparse
         raw = str(url or "").strip()
         if not raw:
@@ -1244,6 +1244,29 @@ class SmartMoviePushTest(_PluginBase):
             host.endswith(".doubanio.com") or host == "doubanio.com" or host.endswith(".tmdb.org")
         ):
             return Response(status_code=403)
+
+        def _detect_ct(data: bytes) -> str:
+            if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+                return "image/webp"
+            if data[:8] == b"\x89PNG\r\n\x1a\n":
+                return "image/png"
+            return "image/jpeg"
+
+        digest = hashlib.md5(raw.encode("utf-8")).hexdigest()
+        cache_dir = Path(settings.CONFIG_PATH) / "douban_posters" / digest[:2]
+        cache_file = cache_dir / f"{digest}.img"
+        if cache_file.exists():
+            try:
+                content = cache_file.read_bytes()
+                if content:
+                    return Response(
+                        content=content,
+                        media_type=_detect_ct(content),
+                        headers={"Cache-Control": "public, max-age=2592000", "X-Poster-Cache": "HIT"},
+                    )
+            except Exception:
+                pass
+
         try:
             res = RequestUtils(
                 timeout=15,
@@ -1253,11 +1276,18 @@ class SmartMoviePushTest(_PluginBase):
                 },
             ).get_res(raw)
             if res is not None and res.status_code == 200 and res.content:
-                ct = res.headers.get("Content-Type") or "image/jpeg"
+                try:
+                    cache_dir.mkdir(parents=True, exist_ok=True)
+                    tmp_file = cache_dir / f"{digest}.tmp"
+                    tmp_file.write_bytes(res.content)
+                    tmp_file.replace(cache_file)
+                except Exception:
+                    pass
+                ct = (res.headers.get("Content-Type") or _detect_ct(res.content)).split(";")[0].strip()
                 return Response(
                     content=res.content,
-                    media_type=ct.split(";")[0].strip(),
-                    headers={"Cache-Control": "public, max-age=604800"},
+                    media_type=ct,
+                    headers={"Cache-Control": "public, max-age=2592000", "X-Poster-Cache": "MISS"},
                 )
         except Exception as err:
             logger.debug(f"豆瓣海报代理失败({raw}): {err}")
@@ -1726,6 +1756,74 @@ class SmartMoviePushTest(_PluginBase):
             "message": f"已清空本地豆瓣片库（共移除 {deleted} 部影片），可重新按新条件拉取",
             "data": {"deleted": deleted, "stats": stats},
         }
+
+    def _api_catalog_refresh_years(self, payload: dict) -> dict:
+        """更新近 N 年（1~80）豆瓣片库并补漏（更新评分/评价人数并补进新片或遗漏片）。"""
+        with self._catalog_sync_lock:
+            if self._catalog_sync_state.get("running"):
+                return {"success": False, "message": "已有豆瓣片库同步任务在运行中，请稍候"}
+            try:
+                years = max(1, min(80, int(payload.get("years") or 2)))
+            except (TypeError, ValueError):
+                years = 2
+            cur_year = datetime.now().year
+            start_year = max(1950, cur_year - years + 1)
+            self._catalog_cancel_event.clear()
+            self._catalog_sync_state = {
+                "running": True, "phase": f"更新近 {years} 年并补漏", "current_year": 0, "done_years": 0, "total_years": years + 3,
+                "fetched": 0, "upserted": 0, "percent": 0,
+                "message": f"正在更新 {start_year}~{cur_year} 豆瓣片库（更新评分/人数并补漏）…",
+                "error": "", "started_at": datetime.now().isoformat(timespec="seconds"), "finished_at": "",
+                "cancel_requested": False,
+                "params": {"mode": "recent", "years": years, "start_year": start_year, "end_year": cur_year},
+            }
+            threading.Thread(
+                target=self._run_catalog_sync_worker,
+                kwargs={
+                    "mode": "recent",
+                    "min_score": None,
+                    "min_votes": None,
+                    "start_year": start_year,
+                    "end_year": cur_year,
+                    "pages_per_tag": 25,
+                },
+                daemon=True,
+                name="SmartMoviePushTestCatalogRecent",
+            ).start()
+        return {"success": True, "message": f"已启动近 {years} 年（{start_year}~{cur_year}）豆瓣片库更新与补漏", "data": dict(self._catalog_sync_state)}
+
+    def _api_catalog_annual_charts(self, payload: dict) -> dict:
+        """查询豆瓣年度电影榜单（支持单年或年份区间）。"""
+        cur_year = datetime.now().year
+        try:
+            year_from = int(payload.get("year_from") or cur_year - 1)
+        except (TypeError, ValueError):
+            year_from = cur_year - 1
+        try:
+            year_to = int(payload.get("year_to") or year_from)
+        except (TypeError, ValueError):
+            year_to = year_from
+        if year_from > year_to:
+            year_from, year_to = year_to, year_from
+        try:
+            top_n = max(5, min(100, int(payload.get("top_n") or 20)))
+        except (TypeError, ValueError):
+            top_n = 20
+        try:
+            min_votes = max(0, int(payload.get("min_votes") if payload.get("min_votes") not in (None, "") else 5000))
+        except (TypeError, ValueError):
+            min_votes = 5000
+        sort = str(payload.get("sort") or "score_desc").strip()
+        unowned_only = bool(payload.get("unowned_only", False))
+        data = self._get_catalog_db().query_annual_charts(
+            year_from=year_from,
+            year_to=year_to,
+            top_n=top_n,
+            sort=sort,
+            min_votes=min_votes,
+            unowned_only=unowned_only,
+        )
+        return {"success": True, "data": data}
 
     def _api_catalog_queue_movies(self, payload: dict) -> dict:
         raw_douban_ids = [str(x).strip() for x in (payload.get("douban_ids") or []) if str(x).strip()]
@@ -3168,7 +3266,14 @@ class SmartMoviePushTest(_PluginBase):
         if "min_votes" in payload:
             self._min_votes = parsed_numbers["min_votes"]
         if "bucket_rules" in payload and isinstance(payload.get("bucket_rules"), list):
-            self._bucket_rules = self._normalize_bucket_rules(payload.get("bucket_rules"))
+            normalized = self._normalize_bucket_rules(payload.get("bucket_rules"))
+            enabled_sum = sum(int(b.get("count") or 0) for b in normalized if b.get("enabled", True))
+            if enabled_sum > self._max_searches:
+                return {
+                    "success": False,
+                    "message": f"各分组分配合计 {enabled_sum} 部，不能超过每轮搜索/推送上限（{self._max_searches} 部）",
+                }
+            self._bucket_rules = normalized
             by_key = {b["key"]: b for b in self._bucket_rules}
             self._new_count = int(by_key.get("new", {}).get("count", self._new_count))
             self._recent_count = int(by_key.get("recent", {}).get("count", self._recent_count))
@@ -3275,6 +3380,10 @@ class SmartMoviePushTest(_PluginBase):
             return self._api_catalog_prune(payload)
         elif action == "catalog_clear":
             return self._api_catalog_clear()
+        elif action == "catalog_refresh_years":
+            return self._api_catalog_refresh_years(payload)
+        elif action == "catalog_annual_charts":
+            return self._api_catalog_annual_charts(payload)
         elif action == "catalog_queue_movies":
             return self._api_catalog_queue_movies(payload)
         elif action == "catalog_suppress_movie":

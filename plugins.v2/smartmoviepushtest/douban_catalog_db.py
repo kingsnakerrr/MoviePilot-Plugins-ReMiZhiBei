@@ -570,6 +570,61 @@ class DoubanCatalogDB:
                 "pages": max(1, (total + page_size - 1) // page_size),
             }
 
+    def query_annual_charts(
+        self,
+        year_from: int,
+        year_to: int,
+        top_n: int = 20,
+        sort: str = "score_desc",
+        min_votes: int = 10000,
+        unowned_only: bool = False,
+    ) -> Dict[str, Any]:
+        """按年份区间查询豆瓣年度电影榜单（每年 Top N，支持高分榜/热度榜与仅看未入库）。"""
+        y_from = max(1900, min(2100, int(year_from or 2025)))
+        y_to = max(y_from, min(2100, int(year_to or y_from)))
+        limit_per_year = max(5, min(100, int(top_n or 20)))
+        mv = max(0, int(min_votes or 0))
+        order_sql = (
+            "douban_votes DESC, douban_score DESC"
+            if sort == "votes_desc"
+            else "douban_score DESC, douban_votes DESC"
+        )
+        years_out: List[Dict[str, Any]] = []
+        total_items = 0
+        with self._connect() as conn:
+            for yr in range(y_to, y_from - 1, -1):
+                where = ["year = ?"]
+                params: List[Any] = [yr]
+                if mv > 0:
+                    where.append("douban_votes >= ?")
+                    params.append(mv)
+                if unowned_only:
+                    where.append("in_emby = 0")
+                rows = conn.execute(
+                    f"SELECT * FROM douban_movies WHERE {' AND '.join(where)} ORDER BY {order_sql} LIMIT ?",
+                    params + [limit_per_year],
+                ).fetchall()
+                items = []
+                for idx, r in enumerate(rows, 1):
+                    d = dict(r)
+                    d["rank"] = idx
+                    d["poster_path"] = d.get("poster_url") or ""
+                    d["vote_average"] = d.get("douban_score", 0.0)
+                    d["vote_count"] = d.get("douban_votes", 0)
+                    d["origin_country"] = d.get("countries", "")
+                    d["overview"] = d.get("card_subtitle", "")
+                    items.append(d)
+                if items:
+                    years_out.append({"year": yr, "count": len(items), "items": items})
+                    total_items += len(items)
+        return {
+            "year_from": y_from,
+            "year_to": y_to,
+            "top_n": limit_per_year,
+            "total_items": total_items,
+            "years": years_out,
+        }
+
     def prune_movies(
         self,
         min_score: Optional[float] = None,
