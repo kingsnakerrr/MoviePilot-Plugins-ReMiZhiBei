@@ -401,7 +401,7 @@ class SmartMoviePushTest(_PluginBase):
             {"path": "/ui_action", "endpoint": self._api_ui_action,
              "methods": ["POST"], "auth": "bear", "summary": "执行插件界面操作"},
             {"path": "/poster", "endpoint": self._api_poster_proxy,
-             "methods": ["GET"], "auth": "none", "summary": "代理豆瓣电影海报图片"},
+             "methods": ["GET"], "allow_anonymous": True, "summary": "代理豆瓣电影海报图片"},
         ]
 
     def get_service(self) -> List[Dict[str, Any]]:
