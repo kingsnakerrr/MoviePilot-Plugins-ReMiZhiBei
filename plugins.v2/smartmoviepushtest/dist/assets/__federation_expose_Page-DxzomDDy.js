@@ -963,7 +963,7 @@ const isYearsSyncRunning = computed(() =>
 const annualChartForm = ref({
   year_from: new Date().getFullYear() - 1,
   year_to: new Date().getFullYear() - 1,
-  top_n: 20,
+  top_n: 50,
   sort: 'score_desc',
   min_votes: 5000,
   unowned_only: false,
@@ -3270,8 +3270,11 @@ return (_ctx, _cache) => {
                               }, null, 8, ["modelValue"]),
                               _createVNode(_component_VSelect, {
                                 modelValue: annualChartForm.value.top_n,
-                                "onUpdate:modelValue": _cache[61] || (_cache[61] = $event => ((annualChartForm.value.top_n) = $event)),
-                                items: [10, 20, 30, 50],
+                                "onUpdate:modelValue": [
+                                  _cache[61] || (_cache[61] = $event => ((annualChartForm.value.top_n) = $event)),
+                                  loadAnnualCharts
+                                ],
+                                items: [50, 100, 200, 300, 400, 500, 1000],
                                 label: "每年 Top 数量",
                                 density: "compact",
                                 "hide-details": "",
@@ -3279,7 +3282,10 @@ return (_ctx, _cache) => {
                               }, null, 8, ["modelValue"]),
                               _createVNode(_component_VSelect, {
                                 modelValue: annualChartForm.value.sort,
-                                "onUpdate:modelValue": _cache[62] || (_cache[62] = $event => ((annualChartForm.value.sort) = $event)),
+                                "onUpdate:modelValue": [
+                                  _cache[62] || (_cache[62] = $event => ((annualChartForm.value.sort) = $event)),
+                                  loadAnnualCharts
+                                ],
                                 items: [{ title: '豆瓣高分榜', value: 'score_desc' }, { title: '豆瓣热门榜', value: 'votes_desc' }],
                                 "item-title": "title",
                                 "item-value": "value",
@@ -3302,7 +3308,10 @@ return (_ctx, _cache) => {
                               }, null, 8, ["modelValue"]),
                               _createVNode(_component_VSwitch, {
                                 modelValue: annualChartForm.value.unowned_only,
-                                "onUpdate:modelValue": _cache[64] || (_cache[64] = $event => ((annualChartForm.value.unowned_only) = $event)),
+                                "onUpdate:modelValue": [
+                                  _cache[64] || (_cache[64] = $event => ((annualChartForm.value.unowned_only) = $event)),
+                                  loadAnnualCharts
+                                ],
                                 label: "仅看未入库",
                                 color: "success",
                                 density: "compact",
@@ -5631,6 +5640,6 @@ return (_ctx, _cache) => {
 }
 
 };
-const Page = /*#__PURE__*/_export_sfc(_sfc_main, [['__scopeId',"data-v-dc556915"]]);
+const Page = /*#__PURE__*/_export_sfc(_sfc_main, [['__scopeId',"data-v-5e214900"]]);
 
 export { Page as default };

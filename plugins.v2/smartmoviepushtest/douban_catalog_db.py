@@ -582,7 +582,7 @@ class DoubanCatalogDB:
         """按年份区间查询豆瓣年度电影榜单（每年 Top N，支持高分榜/热度榜与仅看未入库）。"""
         y_from = max(1900, min(2100, int(year_from or 2025)))
         y_to = max(y_from, min(2100, int(year_to or y_from)))
-        limit_per_year = max(5, min(100, int(top_n or 20)))
+        limit_per_year = max(10, min(1000, int(top_n or 50)))
         mv = max(0, int(min_votes or 0))
         order_sql = (
             "douban_votes DESC, douban_score DESC"

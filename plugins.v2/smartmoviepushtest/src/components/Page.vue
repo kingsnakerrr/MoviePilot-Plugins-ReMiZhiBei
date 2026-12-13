@@ -644,7 +644,7 @@ const isYearsSyncRunning = computed(() =>
 const annualChartForm = ref({
   year_from: new Date().getFullYear() - 1,
   year_to: new Date().getFullYear() - 1,
-  top_n: 20,
+  top_n: 50,
   sort: 'score_desc',
   min_votes: 5000,
   unowned_only: false,
@@ -1703,10 +1703,10 @@ onUnmounted(() => {
       <div class="d-flex flex-wrap align-center ga-2 mb-3 catalog-form-row">
         <VTextField v-model.number="annualChartForm.year_from" label="起始年份" type="number" :min="1950" :max="2030" density="compact" hide-details class="catalog-field-sm" />
         <VTextField v-model.number="annualChartForm.year_to" label="结束年份" type="number" :min="1950" :max="2030" density="compact" hide-details class="catalog-field-sm" />
-        <VSelect v-model="annualChartForm.top_n" :items="[10, 20, 30, 50]" label="每年 Top 数量" density="compact" hide-details class="catalog-field-sm" />
-        <VSelect v-model="annualChartForm.sort" :items="[{ title: '豆瓣高分榜', value: 'score_desc' }, { title: '豆瓣热门榜', value: 'votes_desc' }]" item-title="title" item-value="value" label="榜单类型" density="compact" hide-details class="catalog-field-sm" />
+        <VSelect v-model="annualChartForm.top_n" :items="[50, 100, 200, 300, 400, 500, 1000]" label="每年 Top 数量" density="compact" hide-details class="catalog-field-sm" @update:model-value="loadAnnualCharts" />
+        <VSelect v-model="annualChartForm.sort" :items="[{ title: '豆瓣高分榜', value: 'score_desc' }, { title: '豆瓣热门榜', value: 'votes_desc' }]" item-title="title" item-value="value" label="榜单类型" density="compact" hide-details class="catalog-field-sm" @update:model-value="loadAnnualCharts" />
         <VTextField v-model.number="annualChartForm.min_votes" label="最低评价人数" type="number" :min="0" :step="1000" density="compact" hide-details class="catalog-field-sm" />
-        <VSwitch v-model="annualChartForm.unowned_only" label="仅看未入库" color="success" density="compact" hide-details />
+        <VSwitch v-model="annualChartForm.unowned_only" label="仅看未入库" color="success" density="compact" hide-details @update:model-value="loadAnnualCharts" />
         <VBtn color="primary" variant="flat" :loading="annualChartBusy" @click="loadAnnualCharts">{{ annualChartBusy ? '加载中…' : '查询榜单' }}</VBtn>
       </div>
       <div class="d-flex flex-wrap align-center justify-space-between ga-2 mb-4">
