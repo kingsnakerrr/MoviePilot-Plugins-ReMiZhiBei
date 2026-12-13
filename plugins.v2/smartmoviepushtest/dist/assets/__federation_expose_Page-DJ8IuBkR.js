@@ -1240,10 +1240,10 @@ async function suppressCatalogMovie(item) {
 }
 
 const DEFAULT_BUCKET_RULES = [
-  { key: 'new', label: '新片热门', enabled: true, count: 8, min_score: 4.5, min_votes: 1000, desc: '近1年热映/新片优先（支持低分高热度大片）' },
-  { key: 'recent', label: '近期口碑', enabled: true, count: 6, min_score: 7.0, min_votes: 10000, desc: '近1~5年豆瓣口碑佳作' },
-  { key: 'classic', label: '经典热门', enabled: true, count: 6, min_score: 7.5, min_votes: 50000, desc: '5年以上经典高热度大片（如变形金刚）' },
-  { key: 'random', label: '随机发现', enabled: true, count: 5, min_score: 6.5, min_votes: 3000, desc: '全库随机探索挖掘漏网好片' },
+  { key: 'new', label: '新片热门', enabled: true, count: 4, min_score: 4.5, min_votes: 100, desc: '近1年热映/新片优先（支持低分高热度大片）' },
+  { key: 'recent', label: '近期口碑', enabled: true, count: 4, min_score: 5.0, min_votes: 100, desc: '近1~5年豆瓣口碑佳作' },
+  { key: 'classic', label: '经典热门', enabled: true, count: 12, min_score: 6.0, min_votes: 500, desc: '5年以上经典高热度大片（如变形金刚）' },
+  { key: 'random', label: '随机发现', enabled: true, count: 5, min_score: 4.5, min_votes: 100, desc: '全库随机探索挖掘漏网好片' },
 ];
 const bucketRulesDialog = ref(false);
 const bucketRulesForm = ref(DEFAULT_BUCKET_RULES.map(r => ({ ...r })));
@@ -1257,8 +1257,9 @@ const bucketFormTotal = computed(() =>
 );
 
 const activeBucketSummary = computed(() => {
-  const rules = Array.isArray(state.value?.settings?.bucket_rules) && state.value.settings.bucket_rules.length
-    ? state.value.settings.bucket_rules
+  const savedRules = state.value?.summary?.bucket_rules || state.value?.settings?.bucket_rules;
+  const rules = Array.isArray(savedRules) && savedRules.length
+    ? savedRules
     : DEFAULT_BUCKET_RULES;
   const active = rules.filter(r => r.enabled !== false && Number(r.count || 0) > 0);
   if (!active.length) return '未启用分组'
@@ -1355,8 +1356,9 @@ async function clearCatalogAll() {
 }
 
 function openBucketRulesDialog() {
-  const current = Array.isArray(state.value?.settings?.bucket_rules) && state.value.settings.bucket_rules.length
-    ? state.value.settings.bucket_rules
+  const savedRules = state.value?.summary?.bucket_rules || state.value?.settings?.bucket_rules;
+  const current = Array.isArray(savedRules) && savedRules.length
+    ? savedRules
     : DEFAULT_BUCKET_RULES;
   bucketRulesForm.value = current.map(r => ({ ...r }));
   bucketRulesDialog.value = true;
@@ -3928,11 +3930,24 @@ return (_ctx, _cache) => {
                                       }, 8, ["disabled", "onClick"]),
                                       _createVNode(_component_VBtn, {
                                         size: "small",
+                                        color: "warning",
+                                        variant: "tonal",
+                                        disabled: state.value.resource_recheck?.running,
+                                        title: "跳过中字过滤，按高画质和做种人数直接下载（适合默片/华语/音乐会）",
+                                        onClick: $event => (runAction('recheck_no_resource', { keys: [item.key], bypass_subtitle: true }))
+                                      }, {
+                                        default: _withCtx(() => [...(_cache[233] || (_cache[233] = [
+                                          _createTextVNode("免中字直下", -1)
+                                        ]))]),
+                                        _: 1
+                                      }, 8, ["disabled", "onClick"]),
+                                      _createVNode(_component_VBtn, {
+                                        size: "small",
                                         color: "error",
                                         variant: "text",
                                         onClick: $event => (runAction('remove_no_resource', { keys: [item.key] }))
                                       }, {
-                                        default: _withCtx(() => [...(_cache[233] || (_cache[233] = [
+                                        default: _withCtx(() => [...(_cache[234] || (_cache[234] = [
                                           _createTextVNode("移除", -1)
                                         ]))]),
                                         _: 1
@@ -4026,7 +4041,7 @@ return (_ctx, _cache) => {
                                       loading: historyBusy.value,
                                       onClick: loadHistory
                                     }, {
-                                      default: _withCtx(() => [...(_cache[234] || (_cache[234] = [
+                                      default: _withCtx(() => [...(_cache[235] || (_cache[235] = [
                                         _createTextVNode("刷新", -1)
                                       ]))]),
                                       _: 1
@@ -4063,7 +4078,7 @@ return (_ctx, _cache) => {
                                       disabled: historyBusy.value || historyPage.value <= 1,
                                       onClick: _cache[94] || (_cache[94] = $event => (changeHistoryPage(-1)))
                                     }, {
-                                      default: _withCtx(() => [...(_cache[235] || (_cache[235] = [
+                                      default: _withCtx(() => [...(_cache[236] || (_cache[236] = [
                                         _createTextVNode("上一页", -1)
                                       ]))]),
                                       _: 1
@@ -4074,7 +4089,7 @@ return (_ctx, _cache) => {
                                       disabled: historyBusy.value || historyPage.value * historyPageSize.value >= (historyView.value.total || 0),
                                       onClick: _cache[95] || (_cache[95] = $event => (changeHistoryPage(1)))
                                     }, {
-                                      default: _withCtx(() => [...(_cache[236] || (_cache[236] = [
+                                      default: _withCtx(() => [...(_cache[237] || (_cache[237] = [
                                         _createTextVNode("下一页", -1)
                                       ]))]),
                                       _: 1
@@ -4149,7 +4164,7 @@ return (_ctx, _cache) => {
                                                   size: "default",
                                                   onClick: _cache[99] || (_cache[99] = $event => (monthlyEditMode.value = false))
                                                 }, {
-                                                  default: _withCtx(() => [...(_cache[237] || (_cache[237] = [
+                                                  default: _withCtx(() => [...(_cache[238] || (_cache[238] = [
                                                     _createTextVNode("取消", -1)
                                                   ]))]),
                                                   _: 1
@@ -4179,7 +4194,7 @@ return (_ctx, _cache) => {
                                               variant: "tonal",
                                               onClick: $event => (editMonthly(task))
                                             }, {
-                                              default: _withCtx(() => [...(_cache[238] || (_cache[238] = [
+                                              default: _withCtx(() => [...(_cache[239] || (_cache[239] = [
                                                 _createTextVNode("编辑任务", -1)
                                               ]))]),
                                               _: 1
@@ -4190,7 +4205,7 @@ return (_ctx, _cache) => {
                                               disabled: task.scan_state === 'running',
                                               onClick: $event => (runAction('monthly_rescan', { task_id: task.id }))
                                             }, {
-                                              default: _withCtx(() => [...(_cache[239] || (_cache[239] = [
+                                              default: _withCtx(() => [...(_cache[240] || (_cache[240] = [
                                                 _createTextVNode("重扫", -1)
                                               ]))]),
                                               _: 1
@@ -4201,14 +4216,14 @@ return (_ctx, _cache) => {
                                               variant: "tonal",
                                               onClick: $event => (runAction('monthly_delete', { task_id: task.id }))
                                             }, {
-                                              default: _withCtx(() => [...(_cache[240] || (_cache[240] = [
+                                              default: _withCtx(() => [...(_cache[241] || (_cache[241] = [
                                                 _createTextVNode("删除任务", -1)
                                               ]))]),
                                               _: 1
                                             }, 8, ["onClick"])
                                           ])
                                         ]),
-                                        _cache[241] || (_cache[241] = _createElementVNode("div", { class: "text-caption text-medium-emphasis mt-2" }, "这里仅管理已保存的电影名单。勾选影片加入年度候选后，到首页控制推送。", -1))
+                                        _cache[242] || (_cache[242] = _createElementVNode("div", { class: "text-caption text-medium-emphasis mt-2" }, "这里仅管理已保存的电影名单。勾选影片加入年度候选后，到首页控制推送。", -1))
                                       ]))
                                     }), 128)),
                                     (monthlyArchiveYear.value && !selectedMonthTasks.value.length && !monthlyEditMode.value)
@@ -4219,7 +4234,7 @@ return (_ctx, _cache) => {
                                           class: "mb-3",
                                           onClick: _cache[100] || (_cache[100] = $event => (monthlyEditMode.value = true))
                                         }, {
-                                          default: _withCtx(() => [...(_cache[242] || (_cache[242] = [
+                                          default: _withCtx(() => [...(_cache[243] || (_cache[243] = [
                                             _createTextVNode("创建年度扫描任务", -1)
                                           ]))]),
                                           _: 1
@@ -4232,7 +4247,7 @@ return (_ctx, _cache) => {
                                           variant: "tonal",
                                           class: "mb-3"
                                         }, {
-                                          default: _withCtx(() => [...(_cache[243] || (_cache[243] = [
+                                          default: _withCtx(() => [...(_cache[244] || (_cache[244] = [
                                             _createTextVNode("此年度尚未扫描。设置最低评分和评价人数后点击“创建并扫描（不下载）”；完成后可勾选影片加入年度候选队列。", -1)
                                           ]))]),
                                           _: 1
@@ -4317,7 +4332,7 @@ return (_ctx, _cache) => {
                                                   loading: monthlyBusy.value,
                                                   onClick: _cache[108] || (_cache[108] = $event => (loadMonthly(true)))
                                                 }, {
-                                                  default: _withCtx(() => [...(_cache[244] || (_cache[244] = [
+                                                  default: _withCtx(() => [...(_cache[245] || (_cache[245] = [
                                                     _createTextVNode("立即核对 Emby", -1)
                                                   ]))]),
                                                   _: 1
@@ -4340,7 +4355,7 @@ return (_ctx, _cache) => {
                                               disabled: !(monthlyView.value.items || []).some(monthlyCanDownload),
                                               onClick: selectMonthlyPage
                                             }, {
-                                              default: _withCtx(() => [...(_cache[245] || (_cache[245] = [
+                                              default: _withCtx(() => [...(_cache[246] || (_cache[246] = [
                                                 _createTextVNode("全选当前页", -1)
                                               ]))]),
                                               _: 1
@@ -4351,7 +4366,7 @@ return (_ctx, _cache) => {
                                               disabled: !monthlySelected.value.length,
                                               onClick: _cache[109] || (_cache[109] = $event => (monthlySelected.value = []))
                                             }, {
-                                              default: _withCtx(() => [...(_cache[246] || (_cache[246] = [
+                                              default: _withCtx(() => [...(_cache[247] || (_cache[247] = [
                                                 _createTextVNode("清空选择", -1)
                                               ]))]),
                                               _: 1
@@ -4436,7 +4451,7 @@ return (_ctx, _cache) => {
                                               disabled: monthlyBusy.value || monthlyPage.value <= 1,
                                               onClick: _cache[110] || (_cache[110] = $event => {monthlyPage.value--; loadMonthly();})
                                             }, {
-                                              default: _withCtx(() => [...(_cache[247] || (_cache[247] = [
+                                              default: _withCtx(() => [...(_cache[248] || (_cache[248] = [
                                                 _createTextVNode("上一页", -1)
                                               ]))]),
                                               _: 1
@@ -4447,7 +4462,7 @@ return (_ctx, _cache) => {
                                               disabled: monthlyBusy.value || monthlyPage.value * monthlyPageSize.value >= (monthlyView.value.total || 0),
                                               onClick: _cache[111] || (_cache[111] = $event => {monthlyPage.value++; loadMonthly();})
                                             }, {
-                                              default: _withCtx(() => [...(_cache[248] || (_cache[248] = [
+                                              default: _withCtx(() => [...(_cache[249] || (_cache[249] = [
                                                 _createTextVNode("下一页", -1)
                                               ]))]),
                                               _: 1
@@ -4486,7 +4501,7 @@ return (_ctx, _cache) => {
                                           variant: "tonal",
                                           onClick: _cache[114] || (_cache[114] = $event => (runAction('clear_suppressed')))
                                         }, {
-                                          default: _withCtx(() => [...(_cache[249] || (_cache[249] = [
+                                          default: _withCtx(() => [...(_cache[250] || (_cache[250] = [
                                             _createTextVNode("批量取消", -1)
                                           ]))]),
                                           _: 1
@@ -4509,7 +4524,7 @@ return (_ctx, _cache) => {
                                             variant: "tonal",
                                             onClick: $event => (runAction('remove_suppressed', { tmdb_id: item.tmdb_id || item.douban_id }))
                                           }, {
-                                            default: _withCtx(() => [...(_cache[250] || (_cache[250] = [
+                                            default: _withCtx(() => [...(_cache[251] || (_cache[251] = [
                                               _createTextVNode("取消排除", -1)
                                             ]))]),
                                             _: 1
@@ -4539,7 +4554,7 @@ return (_ctx, _cache) => {
                                           variant: "tonal",
                                           class: "mb-3"
                                         }, {
-                                          default: _withCtx(() => [...(_cache[251] || (_cache[251] = [
+                                          default: _withCtx(() => [...(_cache[252] || (_cache[252] = [
                                             _createTextVNode("这里的种子没有删除；空间清理到恢复线后，在硬盘保护卡片点击“恢复添加/下载”。", -1)
                                           ]))]),
                                           _: 1
@@ -4584,7 +4599,7 @@ return (_ctx, _cache) => {
                                               loading: logsRefreshing.value,
                                               onClick: refreshLogs
                                             }, {
-                                              default: _withCtx(() => [...(_cache[252] || (_cache[252] = [
+                                              default: _withCtx(() => [...(_cache[253] || (_cache[253] = [
                                                 _createTextVNode("刷新", -1)
                                               ]))]),
                                               _: 1
@@ -4594,7 +4609,7 @@ return (_ctx, _cache) => {
                                               variant: "tonal",
                                               onClick: _cache[118] || (_cache[118] = $event => (runAction('clear_logs', { source: logSource.value })))
                                             }, {
-                                              default: _withCtx(() => [...(_cache[253] || (_cache[253] = [
+                                              default: _withCtx(() => [...(_cache[254] || (_cache[254] = [
                                                 _createTextVNode("清空当前日志", -1)
                                               ]))]),
                                               _: 1
@@ -4678,7 +4693,7 @@ return (_ctx, _cache) => {
                                                             color: "warning",
                                                             variant: "flat"
                                                           }, {
-                                                            default: _withCtx(() => [...(_cache[254] || (_cache[254] = [
+                                                            default: _withCtx(() => [...(_cache[255] || (_cache[255] = [
                                                               _createTextVNode("发现新版本", -1)
                                                             ]))]),
                                                             _: 1
@@ -4689,7 +4704,7 @@ return (_ctx, _cache) => {
                                                             color: "success",
                                                             variant: "tonal"
                                                           }, {
-                                                            default: _withCtx(() => [...(_cache[255] || (_cache[255] = [
+                                                            default: _withCtx(() => [...(_cache[256] || (_cache[256] = [
                                                               _createTextVNode("已是最新版", -1)
                                                             ]))]),
                                                             _: 1
@@ -4697,7 +4712,7 @@ return (_ctx, _cache) => {
                                                     ]),
                                                     (upgradeInfo.value.history?.length)
                                                       ? (_openBlock(), _createElementBlock("div", _hoisted_148, [
-                                                          _cache[256] || (_cache[256] = _createElementVNode("div", { class: "text-subtitle-2 mb-2" }, "最近更新记录", -1)),
+                                                          _cache[257] || (_cache[257] = _createElementVNode("div", { class: "text-subtitle-2 mb-2" }, "最近更新记录", -1)),
                                                           (_openBlock(true), _createElementBlock(_Fragment, null, _renderList(upgradeInfo.value.history, (item) => {
                                                             return (_openBlock(), _createElementBlock("div", {
                                                               key: item.version,
@@ -4730,13 +4745,13 @@ return (_ctx, _cache) => {
                                                 disabled: upgradeInstalling.value,
                                                 onClick: checkPluginUpdate
                                               }, {
-                                                default: _withCtx(() => [...(_cache[257] || (_cache[257] = [
+                                                default: _withCtx(() => [...(_cache[258] || (_cache[258] = [
                                                   _createTextVNode("重新检查", -1)
                                                 ]))]),
                                                 _: 1
                                               }, 8, ["loading", "disabled"])
                                             ]),
-                                            _cache[258] || (_cache[258] = _createElementVNode("div", { class: "text-caption text-medium-emphasis mt-3" }, "升级完成后插件会自动重载；如果界面有更新，请按 Ctrl+Shift+R 刷新浏览器页面。", -1))
+                                            _cache[259] || (_cache[259] = _createElementVNode("div", { class: "text-caption text-medium-emphasis mt-3" }, "升级完成后插件会自动重载；如果界面有更新，请按 Ctrl+Shift+R 刷新浏览器页面。", -1))
                                           ]),
                                           _: 1
                                         })
@@ -4760,7 +4775,7 @@ return (_ctx, _cache) => {
                     _createElementVNode("div", _hoisted_150, [
                       _createElementVNode("div", _hoisted_151, [
                         _createElementVNode("div", _hoisted_152, [
-                          _cache[259] || (_cache[259] = _createElementVNode("span", { class: "text-h6 font-weight-bold catalog-wall-title" }, "豆瓣电影片库海报墙", -1)),
+                          _cache[260] || (_cache[260] = _createElementVNode("span", { class: "text-h6 font-weight-bold catalog-wall-title" }, "豆瓣电影片库海报墙", -1)),
                           _createVNode(_component_VChip, {
                             size: "x-small",
                             variant: "tonal",
@@ -4837,7 +4852,7 @@ return (_ctx, _cache) => {
                                 disabled: catalogBusy.value || catalogPage.value <= 1,
                                 onClick: _cache[124] || (_cache[124] = $event => (goCatalogPage(catalogPage.value - 1)))
                               }, {
-                                default: _withCtx(() => [...(_cache[260] || (_cache[260] = [
+                                default: _withCtx(() => [...(_cache[261] || (_cache[261] = [
                                   _createTextVNode("上页", -1)
                                 ]))]),
                                 _: 1
@@ -4851,7 +4866,7 @@ return (_ctx, _cache) => {
                                 disabled: catalogBusy.value || catalogPage.value * catalogPageSize.value >= catalogTotal.value,
                                 onClick: _cache[125] || (_cache[125] = $event => (goCatalogPage(catalogPage.value + 1)))
                               }, {
-                                default: _withCtx(() => [...(_cache[261] || (_cache[261] = [
+                                default: _withCtx(() => [...(_cache[262] || (_cache[262] = [
                                   _createTextVNode("下页", -1)
                                 ]))]),
                                 _: 1
@@ -4960,7 +4975,7 @@ return (_ctx, _cache) => {
                               disabled: !catalogItems.value.some(i => !i.in_emby),
                               onClick: selectCatalogPageUnowned
                             }, {
-                              default: _withCtx(() => [...(_cache[262] || (_cache[262] = [
+                              default: _withCtx(() => [...(_cache[263] || (_cache[263] = [
                                 _createTextVNode("全选本页未入库", -1)
                               ]))]),
                               _: 1
@@ -4971,7 +4986,7 @@ return (_ctx, _cache) => {
                               disabled: !catalogSelected.value.length,
                               onClick: _cache[139] || (_cache[139] = $event => (catalogSelected.value = []))
                             }, {
-                              default: _withCtx(() => [...(_cache[263] || (_cache[263] = [
+                              default: _withCtx(() => [...(_cache[264] || (_cache[264] = [
                                 _createTextVNode("清空选择", -1)
                               ]))]),
                               _: 1
@@ -5036,7 +5051,7 @@ return (_ctx, _cache) => {
                                   disabled: catalogBusy.value || catalogPage.value <= 1,
                                   onClick: _cache[143] || (_cache[143] = $event => (goCatalogPage(catalogPage.value - 1)))
                                 }, {
-                                  default: _withCtx(() => [...(_cache[264] || (_cache[264] = [
+                                  default: _withCtx(() => [...(_cache[265] || (_cache[265] = [
                                     _createTextVNode("上一页", -1)
                                   ]))]),
                                   _: 1
@@ -5050,7 +5065,7 @@ return (_ctx, _cache) => {
                                   disabled: catalogBusy.value || catalogPage.value * catalogPageSize.value >= catalogTotal.value,
                                   onClick: _cache[144] || (_cache[144] = $event => (goCatalogPage(catalogPage.value + 1)))
                                 }, {
-                                  default: _withCtx(() => [...(_cache[265] || (_cache[265] = [
+                                  default: _withCtx(() => [...(_cache[266] || (_cache[266] = [
                                     _createTextVNode("下一页", -1)
                                   ]))]),
                                   _: 1
@@ -5191,7 +5206,7 @@ return (_ctx, _cache) => {
                                 disabled: catalogBusy.value || catalogPage.value <= 1,
                                 onClick: _cache[147] || (_cache[147] = $event => (goCatalogPage(catalogPage.value - 1)))
                               }, {
-                                default: _withCtx(() => [...(_cache[266] || (_cache[266] = [
+                                default: _withCtx(() => [...(_cache[267] || (_cache[267] = [
                                   _createTextVNode("上一页", -1)
                                 ]))]),
                                 _: 1
@@ -5203,7 +5218,7 @@ return (_ctx, _cache) => {
                                 disabled: catalogBusy.value || catalogPage.value * catalogPageSize.value >= catalogTotal.value,
                                 onClick: _cache[148] || (_cache[148] = $event => (goCatalogPage(catalogPage.value + 1)))
                               }, {
-                                default: _withCtx(() => [...(_cache[267] || (_cache[267] = [
+                                default: _withCtx(() => [...(_cache[268] || (_cache[268] = [
                                   _createTextVNode("下一页", -1)
                                 ]))]),
                                 _: 1
@@ -5296,7 +5311,7 @@ return (_ctx, _cache) => {
                                         color: "success",
                                         variant: "flat"
                                       }, {
-                                        default: _withCtx(() => [...(_cache[268] || (_cache[268] = [
+                                        default: _withCtx(() => [...(_cache[269] || (_cache[269] = [
                                           _createTextVNode("✓ 已在媒体库入库", -1)
                                         ]))]),
                                         _: 1
@@ -5307,7 +5322,7 @@ return (_ctx, _cache) => {
                                         color: "secondary",
                                         variant: "tonal"
                                       }, {
-                                        default: _withCtx(() => [...(_cache[269] || (_cache[269] = [
+                                        default: _withCtx(() => [...(_cache[270] || (_cache[270] = [
                                           _createTextVNode("未入库", -1)
                                         ]))]),
                                         _: 1
@@ -5351,7 +5366,7 @@ return (_ctx, _cache) => {
                                         loading: loading.value,
                                         onClick: _cache[153] || (_cache[153] = $event => (queueCatalogMovies([String(catalogDetail.value.douban_id)], false)))
                                       }, {
-                                        default: _withCtx(() => [...(_cache[270] || (_cache[270] = [
+                                        default: _withCtx(() => [...(_cache[271] || (_cache[271] = [
                                           _createTextVNode("加入等候下载", -1)
                                         ]))]),
                                         _: 1
@@ -5366,7 +5381,7 @@ return (_ctx, _cache) => {
                                         loading: loading.value,
                                         onClick: _cache[154] || (_cache[154] = $event => (queueCatalogMovies([String(catalogDetail.value.douban_id)], true)))
                                       }, {
-                                        default: _withCtx(() => [...(_cache[271] || (_cache[271] = [
+                                        default: _withCtx(() => [...(_cache[272] || (_cache[272] = [
                                           _createTextVNode("⚡ 插队优先下载", -1)
                                         ]))]),
                                         _: 1
@@ -5379,7 +5394,7 @@ return (_ctx, _cache) => {
                                     loading: loading.value,
                                     onClick: _cache[155] || (_cache[155] = $event => (suppressCatalogMovie(catalogDetail.value)))
                                   }, {
-                                    default: _withCtx(() => [...(_cache[272] || (_cache[272] = [
+                                    default: _withCtx(() => [...(_cache[273] || (_cache[273] = [
                                       _createTextVNode("不再推送", -1)
                                     ]))]),
                                     _: 1
@@ -5391,7 +5406,7 @@ return (_ctx, _cache) => {
                                     target: "_blank",
                                     rel: "noopener noreferrer"
                                   }, {
-                                    default: _withCtx(() => [...(_cache[273] || (_cache[273] = [
+                                    default: _withCtx(() => [...(_cache[274] || (_cache[274] = [
                                       _createTextVNode("豆瓣页面", -1)
                                     ]))]),
                                     _: 1
@@ -5422,7 +5437,7 @@ return (_ctx, _cache) => {
                     }),
                     _createVNode(_component_VCardText, null, {
                       default: _withCtx(() => [
-                        _cache[278] || (_cache[278] = _createElementVNode("div", { class: "text-caption text-medium-emphasis mb-3" }, " 拖动卡片（或点击上下箭头）调整每轮搜片的先后顺序；每个分组的「最低豆瓣分」和「最低评价人数」完全独立生效，无隐藏保底门槛。 ", -1)),
+                        _cache[279] || (_cache[279] = _createElementVNode("div", { class: "text-caption text-medium-emphasis mb-3" }, " 拖动卡片（或点击上下箭头）调整每轮搜片的先后顺序；每个分组的「最低豆瓣分」和「最低评价人数」完全独立生效，无隐藏保底门槛。 ", -1)),
                         _createElementVNode("div", _hoisted_192, [
                           (_openBlock(true), _createElementBlock(_Fragment, null, _renderList(bucketRulesForm.value, (rule, idx) => {
                             return (_openBlock(), _createElementBlock("div", {
@@ -5555,7 +5570,7 @@ return (_ctx, _cache) => {
                           class: "mt-3"
                         }, {
                           default: _withCtx(() => [
-                            _cache[274] || (_cache[274] = _createTextVNode(" 当前各分组分配合计：", -1)),
+                            _cache[275] || (_cache[275] = _createTextVNode(" 当前各分组分配合计：", -1)),
                             _createElementVNode("strong", null, _toDisplayString(bucketFormTotal.value) + " / " + _toDisplayString(maxRoundBudget.value) + " 部", 1),
                             _createTextVNode("（每轮搜索/推送上限 " + _toDisplayString(maxRoundBudget.value) + " 部） ", 1),
                             (bucketFormTotal.value > maxRoundBudget.value)
@@ -5582,7 +5597,7 @@ return (_ctx, _cache) => {
                               size: "small",
                               onClick: resetDefaultBucketRules
                             }, {
-                              default: _withCtx(() => [...(_cache[275] || (_cache[275] = [
+                              default: _withCtx(() => [...(_cache[276] || (_cache[276] = [
                                 _createTextVNode("恢复推荐默认", -1)
                               ]))]),
                               _: 1
@@ -5593,7 +5608,7 @@ return (_ctx, _cache) => {
                               variant: "text",
                               onClick: _cache[161] || (_cache[161] = $event => (bucketRulesDialog.value = false))
                             }, {
-                              default: _withCtx(() => [...(_cache[276] || (_cache[276] = [
+                              default: _withCtx(() => [...(_cache[277] || (_cache[277] = [
                                 _createTextVNode("取消", -1)
                               ]))]),
                               _: 1
@@ -5605,7 +5620,7 @@ return (_ctx, _cache) => {
                               disabled: bucketFormTotal.value > maxRoundBudget.value,
                               onClick: saveBucketRules
                             }, {
-                              default: _withCtx(() => [...(_cache[277] || (_cache[277] = [
+                              default: _withCtx(() => [...(_cache[278] || (_cache[278] = [
                                 _createTextVNode("保存分组与排序", -1)
                               ]))]),
                               _: 1
@@ -5629,6 +5644,6 @@ return (_ctx, _cache) => {
 }
 
 };
-const Page = /*#__PURE__*/_export_sfc(_sfc_main, [['__scopeId',"data-v-c19880d4"]]);
+const Page = /*#__PURE__*/_export_sfc(_sfc_main, [['__scopeId',"data-v-a366623a"]]);
 
 export { Page as default };

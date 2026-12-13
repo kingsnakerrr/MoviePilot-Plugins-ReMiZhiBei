@@ -101,7 +101,7 @@ class SmartMoviePushTest(_PluginBase):
     plugin_name = "智能下载电影资源_惹咪之北_测试"
     plugin_desc = "基于豆瓣榜单与全分类片库（免登录、防反爬），支持可拖动分组与评分/评价人数筛选，精准映射 TMDB/IMDb 后推送或自动下载。"
     plugin_icon = "Telegram_A.png"
-    plugin_version = "1.1.3"
+    plugin_version = "1.1.4"
     plugin_author = "kingsnakerrr"
     author_url = "https://github.com/kingsnakerrr"
     plugin_config_prefix = "smartmoviepushtest_"
@@ -132,10 +132,10 @@ class SmartMoviePushTest(_PluginBase):
     _site_id = 1
     _site_ids = [1]
     _default_bucket_rules = [
-        {"key": "new", "label": "新片热门", "enabled": True, "count": 8, "min_score": 4.5, "min_votes": 1000, "desc": "近1年热映/新片优先（支持低分高热度大片）"},
-        {"key": "recent", "label": "近期口碑", "enabled": True, "count": 6, "min_score": 7.0, "min_votes": 10000, "desc": "近1~5年豆瓣口碑佳作"},
-        {"key": "classic", "label": "经典热门", "enabled": True, "count": 6, "min_score": 7.5, "min_votes": 50000, "desc": "5年以上经典高热度大片（如变形金刚）"},
-        {"key": "random", "label": "随机发现", "enabled": True, "count": 5, "min_score": 6.5, "min_votes": 3000, "desc": "全库随机探索挖掘漏网好片"},
+        {"key": "new", "label": "新片热门", "enabled": True, "count": 4, "min_score": 4.5, "min_votes": 100, "desc": "近1年热映/新片优先（支持低分高热度大片）"},
+        {"key": "recent", "label": "近期口碑", "enabled": True, "count": 4, "min_score": 5.0, "min_votes": 100, "desc": "近1~5年豆瓣口碑佳作"},
+        {"key": "classic", "label": "经典热门", "enabled": True, "count": 12, "min_score": 6.0, "min_votes": 500, "desc": "5年以上经典高热度大片（如变形金刚）"},
+        {"key": "random", "label": "随机发现", "enabled": True, "count": 5, "min_score": 4.5, "min_votes": 100, "desc": "全库随机探索挖掘漏网好片"},
     ]
     _bucket_rules: List[Dict[str, Any]] = []
     _new_count = 8
@@ -2039,7 +2039,7 @@ class SmartMoviePushTest(_PluginBase):
                 self.save_data(self._search_misses_key, misses)
         return {"success": True, "message": f"已从无资源列表移除 {len(items) - len(retained)} 部"}
 
-    def _api_recheck_no_resource(self, keys: Any, source: str = "all") -> dict:
+    def _api_recheck_no_resource(self, keys: Any, source: str = "all", bypass_subtitle: bool = False) -> dict:
         if not self._enabled:
             return {"success": False, "message": "请先启用插件"}
         if source not in {"all", "annual", "non_annual"}:
@@ -2060,13 +2060,13 @@ class SmartMoviePushTest(_PluginBase):
         self.save_data(self._resource_recheck_key, job)
         try:
             threading.Thread(target=self._recheck_no_resource_worker,
-                             args=(items, job), daemon=True).start()
+                             args=(items, job, bypass_subtitle), daemon=True).start()
         except Exception:
             self._resource_recheck_lock.release()
             raise
         return {"success": True, "message": f"已开始后台重查 {len(items)} 部；找到资源后自动加入原来源的等候下载队列"}
 
-    def _recheck_no_resource_worker(self, items: List[dict], job: dict) -> None:
+    def _recheck_no_resource_worker(self, items: List[dict], job: dict, bypass_subtitle: bool = False) -> None:
         try:
             for item in items:
                 key = str(item.get("key") or "")
@@ -2081,7 +2081,7 @@ class SmartMoviePushTest(_PluginBase):
                                         title_year=str(item.get("title") or ""),
                                         year=str(item.get("year") or ""),
                                         release_date=str(item.get("release_date") or "")),
-                        purpose="random")
+                        purpose="random", bypass_subtitle=bypass_subtitle)
                     results = outcome.contexts
                     if not results:
                         with self._queue_lock:
@@ -3355,7 +3355,7 @@ class SmartMoviePushTest(_PluginBase):
         elif action == "clear_queue":
             result = self._api_clear_queue(str(payload.get("source") or "all"))
         elif action == "recheck_no_resource":
-            result = self._api_recheck_no_resource(payload.get("keys"), str(payload.get("source") or "all"))
+            result = self._api_recheck_no_resource(payload.get("keys"), str(payload.get("source") or "all"), bypass_subtitle=bool(payload.get("bypass_subtitle")))
         elif action == "remove_no_resource":
             result = self._api_remove_no_resource(payload.get("keys"))
         elif action == "remove_suppressed":
@@ -4092,8 +4092,64 @@ class SmartMoviePushTest(_PluginBase):
                 cache_local=False,
             ) or []
 
+    def _fallback_no_subtitle_contexts(
+        self,
+        media: MediaInfo,
+        torrents: List[Any],
+        force_bypass: bool = False,
+    ) -> Tuple[List[Context], str]:
+        """仅当 MP 规则未命中中字资源时，对 3 类无需字幕特例（无对白/默片、华语片、音乐会）或手动免中字直下放行高质量种子。"""
+        if not torrents:
+            return [], ""
+        row = None
+        try:
+            if getattr(media, "tmdb_id", None):
+                row = self._get_catalog_db().get_movie_by_tmdb_id(int(media.tmdb_id))
+        except Exception:
+            row = None
+        countries = str((row or {}).get("countries") or "")
+        genres = str((row or {}).get("genres") or "")
+        title_str = str(getattr(media, "title", "") or (row or {}).get("title") or "")
+
+        is_chinese = any(k in countries for k in ("中国大陆", "中国香港", "中国台湾", "华语", "香港", "台湾"))
+        is_concert = any(k in genres for k in ("音乐", "歌舞")) or any(k in title_str for k in ("演唱会", "音乐会", "演奏会"))
+
+        silent_kws = ("无对白", "默片", "不需字幕", "无需字幕", "无台词")
+        candidates: List[Tuple[int, Context]] = []
+        reason = ""
+        for t in torrents:
+            t_title = str(getattr(t, "title", "") or "")
+            t_desc = str(getattr(t, "description", "") or "")
+            combined = f"{t_title} {t_desc}"
+            low = t_title.lower()
+
+            # 严格排除原盘目录/ISO（允许「原盘压制」的 rip），且必须为 1080p / 2160p / 4K
+            if any(bad in low for bad in ("bdmv", ".iso", "complete bluray", "bluray iso")):
+                continue
+            if not any(q in low for q in ("1080p", "2160p", "4k", "uhd")):
+                continue
+
+            is_silent_torrent = any(k in combined for k in silent_kws)
+            if not (force_bypass or is_silent_torrent or is_chinese or is_concert):
+                continue
+
+            if not reason:
+                reason = (
+                    "手动免中字直下" if force_bypass else
+                    "无对白/默片免字幕" if is_silent_torrent else
+                    "华语电影免中字" if is_chinese else
+                    "音乐会/演奏会免字幕"
+                )
+            meta = MetaInfo(t_title, subtitle=t_desc)
+            ctx = Context(meta_info=meta, media_info=media, torrent_info=t)
+            seeders = int(getattr(t, "seeders", 0) or 0)
+            candidates.append((seeders, ctx))
+
+        candidates.sort(key=lambda x: x[0], reverse=True)
+        return [c for _, c in candidates], reason
+
     def _search_outcome(self, tmdb_id: int, keyword_index: Optional[int] = None,
-                        purpose: str = "random") -> "SearchOutcome":
+                        purpose: str = "random", bypass_subtitle: bool = False) -> "SearchOutcome":
         """搜索并返回分类结果，区分「站点无种子」与「被过滤规则拒绝」。
 
         使用 MoviePilot 规则匹配后再检查做种人数；不绕过规则组降级。
@@ -4157,6 +4213,18 @@ class SmartMoviePushTest(_PluginBase):
                         matched += len(parsed or [])
                         if parsed:
                             found.extend(parsed)
+                            break
+                        # MP 全局规则未命中时，对无需字幕特例（默片/华语/音乐会）或手动免中字直下启用兜底（0 额外 PT 查询）
+                        fb_contexts, fb_reason = self._fallback_no_subtitle_contexts(
+                            media, torrents, force_bypass=bypass_subtitle
+                        )
+                        if fb_contexts:
+                            matched += len(fb_contexts)
+                            found.extend(fb_contexts)
+                            self._append_plugin_log(
+                                "免中字特例命中",
+                                f"{media.title_year}：{fb_reason}，放行 {len(fb_contexts)} 个高画质候选种子",
+                            )
                             break
                         # IMDb 精确检索已返回该片种子但均被过滤规则拒绝，不必再额外消耗片名检索额度。
                         if has_imdb and keyword == imdb_id:
@@ -4915,9 +4983,9 @@ class SmartMoviePushTest(_PluginBase):
             return outcome.contexts[0]
         return None
 
-    def _search_with_policy(self, media: MediaInfo, purpose: str = "random") -> "SearchOutcome":
+    def _search_with_policy(self, media: MediaInfo, purpose: str = "random", bypass_subtitle: bool = False) -> "SearchOutcome":
         """带失败分类的搜索入口，供随机扫描与下载队列共用。"""
-        return self._search_outcome(int(media.tmdb_id), purpose=purpose)
+        return self._search_outcome(int(media.tmdb_id), purpose=purpose, bypass_subtitle=bypass_subtitle)
 
     def _load_pending(self) -> dict:
         value = self.get_data(self._pending_key)

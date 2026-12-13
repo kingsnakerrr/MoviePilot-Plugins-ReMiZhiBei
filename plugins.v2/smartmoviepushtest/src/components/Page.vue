@@ -921,10 +921,10 @@ async function suppressCatalogMovie(item) {
 }
 
 const DEFAULT_BUCKET_RULES = [
-  { key: 'new', label: '新片热门', enabled: true, count: 8, min_score: 4.5, min_votes: 1000, desc: '近1年热映/新片优先（支持低分高热度大片）' },
-  { key: 'recent', label: '近期口碑', enabled: true, count: 6, min_score: 7.0, min_votes: 10000, desc: '近1~5年豆瓣口碑佳作' },
-  { key: 'classic', label: '经典热门', enabled: true, count: 6, min_score: 7.5, min_votes: 50000, desc: '5年以上经典高热度大片（如变形金刚）' },
-  { key: 'random', label: '随机发现', enabled: true, count: 5, min_score: 6.5, min_votes: 3000, desc: '全库随机探索挖掘漏网好片' },
+  { key: 'new', label: '新片热门', enabled: true, count: 4, min_score: 4.5, min_votes: 100, desc: '近1年热映/新片优先（支持低分高热度大片）' },
+  { key: 'recent', label: '近期口碑', enabled: true, count: 4, min_score: 5.0, min_votes: 100, desc: '近1~5年豆瓣口碑佳作' },
+  { key: 'classic', label: '经典热门', enabled: true, count: 12, min_score: 6.0, min_votes: 500, desc: '5年以上经典高热度大片（如变形金刚）' },
+  { key: 'random', label: '随机发现', enabled: true, count: 5, min_score: 4.5, min_votes: 100, desc: '全库随机探索挖掘漏网好片' },
 ]
 const bucketRulesDialog = ref(false)
 const bucketRulesForm = ref(DEFAULT_BUCKET_RULES.map(r => ({ ...r })))
@@ -938,8 +938,9 @@ const bucketFormTotal = computed(() =>
 )
 
 const activeBucketSummary = computed(() => {
-  const rules = Array.isArray(state.value?.settings?.bucket_rules) && state.value.settings.bucket_rules.length
-    ? state.value.settings.bucket_rules
+  const savedRules = state.value?.summary?.bucket_rules || state.value?.settings?.bucket_rules
+  const rules = Array.isArray(savedRules) && savedRules.length
+    ? savedRules
     : DEFAULT_BUCKET_RULES
   const active = rules.filter(r => r.enabled !== false && Number(r.count || 0) > 0)
   if (!active.length) return '未启用分组'
@@ -1036,8 +1037,9 @@ async function clearCatalogAll() {
 }
 
 function openBucketRulesDialog() {
-  const current = Array.isArray(state.value?.settings?.bucket_rules) && state.value.settings.bucket_rules.length
-    ? state.value.settings.bucket_rules
+  const savedRules = state.value?.summary?.bucket_rules || state.value?.settings?.bucket_rules
+  const current = Array.isArray(savedRules) && savedRules.length
+    ? savedRules
     : DEFAULT_BUCKET_RULES
   bucketRulesForm.value = current.map(r => ({ ...r }))
   bucketRulesDialog.value = true
@@ -1838,7 +1840,7 @@ onUnmounted(() => {
             <template #item.source="{ item }">{{ item.source === 'annual' ? '年度' : (isNewNoResource(item) ? '新片' : '老片') }}</template>
             <template #item.actions="{ item }">
               <div class="d-flex ga-1">
-                <VBtn size="small" color="success" variant="tonal" :disabled="state.resource_recheck?.running" @click="runAction('recheck_no_resource', { keys: [item.key] })">发送下载</VBtn>
+                <VBtn size="small" color="success" variant="tonal" :disabled="state.resource_recheck?.running" @click="runAction('recheck_no_resource', { keys: [item.key] })">发送下载</VBtn><VBtn size="small" color="warning" variant="tonal" :disabled="state.resource_recheck?.running" title="跳过中字过滤，按高画质和做种人数直接下载（适合默片/华语/音乐会）" @click="runAction('recheck_no_resource', { keys: [item.key], bypass_subtitle: true })">免中字直下</VBtn>
                 <VBtn size="small" color="error" variant="text" @click="runAction('remove_no_resource', { keys: [item.key] })">移除</VBtn>
               </div>
             </template>
