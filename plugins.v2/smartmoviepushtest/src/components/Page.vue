@@ -1840,7 +1840,7 @@ onUnmounted(() => {
             <template #item.source="{ item }">{{ item.source === 'annual' ? '年度' : (isNewNoResource(item) ? '新片' : '老片') }}</template>
             <template #item.actions="{ item }">
               <div class="d-flex ga-1">
-                <VBtn size="small" color="success" variant="tonal" :disabled="state.resource_recheck?.running" @click="runAction('recheck_no_resource', { keys: [item.key] })">发送下载</VBtn><VBtn size="small" color="warning" variant="tonal" :disabled="state.resource_recheck?.running" title="跳过中字过滤，按高画质和做种人数直接下载（适合默片/华语/音乐会）" @click="runAction('recheck_no_resource', { keys: [item.key], bypass_subtitle: true })">免中字直下</VBtn>
+                <VBtn size="small" color="success" variant="tonal" :disabled="state.resource_recheck?.running" @click="runAction('recheck_no_resource', { keys: [item.key] })">发送下载</VBtn>
                 <VBtn size="small" color="error" variant="text" @click="runAction('remove_no_resource', { keys: [item.key] })">移除</VBtn>
               </div>
             </template>
