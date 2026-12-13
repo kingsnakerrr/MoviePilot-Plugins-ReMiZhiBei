@@ -93,7 +93,7 @@ class SmartMoviePush(_PluginBase):
     plugin_name = "智能下载电影资源_惹咪之北"
     plugin_desc = "从新片、近期口碑、经典热门和随机发现中筛选影视资源并推送或自动下载。"
     plugin_icon = "Telegram_A.png"
-    plugin_version = "1.0.11"
+    plugin_version = "1.0.12"
     plugin_author = "kingsnakerrr"
     author_url = "https://github.com/kingsnakerrr"
     plugin_config_prefix = "smartmoviepush_"
@@ -541,7 +541,7 @@ class SmartMoviePush(_PluginBase):
                     text=(
                         f"过去 24 小时已用 {used}/{limit} 次，已自动关闭「定时推送」保护站点额度。\n"
                         f"预计恢复时间：{recover_at or '等待滚动释放'}\n"
-                        "额度恢复后插件会自动测试站点并推送恢复通知。"
+                        "额度恢复后插件会自动实测站点、重新开启定时推送并发送恢复通知。"
                     ),
                     userid=self._telegram_target(),
                     disable_web_page_preview=True,
@@ -593,17 +593,25 @@ class SmartMoviePush(_PluginBase):
                 return
         except Exception:
             return
-        # 实测恢复成功：清除暂停标记并发送 TG 恢复通知
+        # 实测恢复成功：清除暂停标记、自动重新开启定时推送并发送 TG 恢复通知
         self.save_data(self._pt_limit_paused_key, None)
+        auto_resumed = False
+        if not self._auto_push:
+            self._auto_push = True
+            auto_resumed = True
+            try:
+                self.update_config(self._current_config())
+            except Exception:
+                pass
         msg = (
             f"馒头站点已实测恢复可用（code=0）！\n"
             f"当前 24h 已用：{qs['used']}/{qs['limit']} 次\n"
-            "如需继续自动搜片，请前往插件页面重新打开「定时推送」开关。"
+            + ("已自动重新开启「定时推送」开关，将继续按计划自动搜片。" if auto_resumed else "「定时推送」已处于开启状态，将继续按计划自动搜片。")
         )
-        self._append_plugin_log("站点恢复", f"馒头 24h 额度与接口已实测恢复（当前 {qs['used']}/{qs['limit']}），已推送 TG 通知")
+        self._append_plugin_log("站点恢复", f"馒头 24h 额度与接口已实测恢复（当前 {qs['used']}/{qs['limit']}），已自动恢复定时推送并推送 TG 通知")
         try:
             self._send_telegram_direct(
-                title="✅ 馒头搜索额度已实测恢复",
+                title="✅ 馒头搜索额度已恢复，定时推送已自动开启",
                 text=msg,
                 userid=self._telegram_target(),
                 disable_web_page_preview=True,
@@ -1606,10 +1614,11 @@ class SmartMoviePush(_PluginBase):
         return {"success": True, "message": f"已清空 {count} 部不再推送电影"}
 
     def _api_remove_queue(self, key: str = "") -> dict:
-        queue = self._load_download_queue()
-        retained = [item for item in queue if str(item.get("key")) != str(key)]
-        removed = len(queue) - len(retained)
-        self.save_data(self._download_queue_key, retained)
+        with self._queue_lock:
+            queue = self._load_download_queue()
+            retained = [item for item in queue if str(item.get("key")) != str(key)]
+            removed = len(queue) - len(retained)
+            self.save_data(self._download_queue_key, retained)
         return {"success": bool(removed), "message": "已删除等候任务" if removed else "任务已不存在"}
 
     def _api_clear_queue(self, source: str = "all") -> dict:
@@ -2818,6 +2827,8 @@ class SmartMoviePush(_PluginBase):
             self._enabled = bool(payload.get("enabled"))
         if "auto_push" in payload:
             self._auto_push = bool(payload.get("auto_push"))
+            if not self._auto_push:
+                self.save_data(self._pt_limit_paused_key, None)
         if "auto_download" in payload:
             self._auto_download = bool(payload.get("auto_download"))
         if "random_download_enabled" in payload:
@@ -3446,10 +3457,10 @@ class SmartMoviePush(_PluginBase):
                         f"24 小时站点查询已达上限（{len(attempts)}/{self._pt_total_daily_limit}），已自动关闭「定时推送」开关（预计 {recover_at or '稍后'} 恢复）",
                         "warning",
                     )
-                wait_minutes = max(1, math.ceil((attempts[0] + 86400 - wall_now) / 60))
+                recover_at = self._pt_quota_status()["recover_at"]
                 raise PTSearchUnavailable(
                     f"插件 24 小时站点查询已达上限（{len(attempts)}/{self._pt_total_daily_limit} 次），"
-                    f"已自动关闭定时推送；约 {wait_minutes} 分钟后额度释放"
+                    f"已自动暂停定时推送；预计 {recover_at or '稍后'} 恢复并自动重新开启"
                 )
             annual_attempts = []
             if purpose == "annual":
@@ -3679,7 +3690,7 @@ class SmartMoviePush(_PluginBase):
         chain = SearchChain()
         media = self._compat_recognize_movie(chain, int(tmdb_id))
         if not media:
-            raise PTSearchUnavailable(f"TMDB {tmdb_id} 媒体信息识别失败")
+            return SearchOutcome([], 0, 0, miss_policy.TRANSIENT, f"TMDB {tmdb_id} 媒体信息识别失败")
 
         raw_total = 0
         matched_total = 0
@@ -3735,10 +3746,12 @@ class SmartMoviePush(_PluginBase):
 
         validated = []
         low_seeders = 0
+        conflict_reasons = []
         for context in found:
             conflict = self._torrent_identity_conflict(media, context)
             if conflict:
                 torrent = getattr(context, "torrent_info", None)
+                conflict_reasons.append(str(conflict))
                 logger.warning(
                     f"SmartMoviePush 拦截疑似同名错片：{conflict}；"
                     f"资源：{getattr(torrent, 'title', '未知资源')}"
@@ -3752,11 +3765,19 @@ class SmartMoviePush(_PluginBase):
         if validated:
             kind, detail = "", ""
         else:
-            kind = miss_policy.FILTERED if low_seeders else miss_policy.classify(raw_total, matched_total)
-            detail = (f"种子做种人数不足 {self._min_seeders} 人或站点未提供人数（{low_seeders} 个）"
-                      if low_seeders else "站点没有该片资源" if kind == miss_policy.NO_RELEASE
-                      else "站点有资源但被过滤规则拒绝" if kind == miss_policy.FILTERED
-                      else "")
+            if low_seeders:
+                kind = miss_policy.FILTERED
+                detail = f"种子做种人数不足 {self._min_seeders} 人或站点未提供人数（{low_seeders} 个）"
+            elif conflict_reasons:
+                kind = miss_policy.FILTERED
+                detail = f"疑似同名/译名冲突拦截（{len(conflict_reasons)} 个）：{conflict_reasons[0]}"
+            else:
+                kind = miss_policy.classify(raw_total, matched_total) or (
+                    miss_policy.FILTERED if raw_total > 0 else miss_policy.NO_RELEASE
+                )
+                detail = ("站点没有该片资源" if kind == miss_policy.NO_RELEASE
+                          else "站点有资源但被过滤规则拒绝" if kind == miss_policy.FILTERED
+                          else "")
         return SearchOutcome(validated, raw_total, matched_total, kind, detail)
 
     def _scan_monthly_resources(self, year: int, month: int, candidates: list, force: bool,
@@ -4555,11 +4576,12 @@ class SmartMoviePush(_PluginBase):
                             item_key: str = "") -> dict:
         """把一次搜索失败写入冷却表（按 TMDB ID 去重更新）。"""
         with self._queue_lock:
-            records = [item for item in (self.get_data(self._search_misses_key) or [])
-                       if isinstance(item, dict) and str(item.get("tmdb_id")) != str(media.tmdb_id)]
-            previous = next((item for item in (self.get_data(self._search_misses_key) or [])
-                             if isinstance(item, dict)
-                             and str(item.get("tmdb_id")) == str(media.tmdb_id)), None)
+            existing_misses = [item for item in (self.get_data(self._search_misses_key) or [])
+                               if isinstance(item, dict)]
+            previous = next((item for item in existing_misses
+                             if str(item.get("tmdb_id")) == str(media.tmdb_id)), None)
+            records = [item for item in existing_misses
+                       if str(item.get("tmdb_id")) != str(media.tmdb_id)]
             misses = int((previous or {}).get("misses") or 0) + 1
             released = self._release_date(media)
             age_days = max(0, (datetime.now().date() - released).days) if released else 3650
