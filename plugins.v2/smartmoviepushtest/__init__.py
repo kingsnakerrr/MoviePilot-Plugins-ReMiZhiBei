@@ -101,7 +101,7 @@ class SmartMoviePushTest(_PluginBase):
     plugin_name = "智能下载电影资源_惹咪之北_测试"
     plugin_desc = "基于豆瓣榜单与全分类片库（免登录、防反爬），支持可拖动分组与评分/评价人数筛选，精准映射 TMDB/IMDb 后推送或自动下载。"
     plugin_icon = "Telegram_A.png"
-    plugin_version = "1.1.6"
+    plugin_version = "1.1.7"
     plugin_author = "kingsnakerrr"
     author_url = "https://github.com/kingsnakerrr"
     plugin_config_prefix = "smartmoviepushtest_"
@@ -3859,7 +3859,14 @@ class SmartMoviePushTest(_PluginBase):
             raise
         return {"success": True, "message": f"后台开始核对 {len(batch)} 部电影的站点资源；匹配结果逐步显示"}
 
+    _round_pt_budget: Optional[Dict[str, int]] = None
+
     def _request_mteam_torrents(self, site: dict, keyword: str, purpose: str = "random") -> list:
+        budget = getattr(self, "_round_pt_budget", None)
+        if isinstance(budget, dict) and purpose == "random":
+            if budget.get("used", 0) >= budget.get("limit", 9999):
+                return []
+            budget["used"] = budget.get("used", 0) + 1
         """读取馒头 API，区分真实空结果与限流/接口错误。"""
         spider = MTorrentSpider(site)
         if not spider._apikey:
@@ -4104,7 +4111,7 @@ class SmartMoviePushTest(_PluginBase):
         torrents: List[Any],
         force_bypass: bool = False,
     ) -> Tuple[List[Context], str]:
-        """仅当 MP 规则未命中中字资源时，对 3 类无需字幕特例（无对白/默片、华语片、音乐会）或手动免中字直下放行高质量种子。"""
+        """仅当 MP 规则未命中中字资源时，对 3 类无需字幕特例（无对白/默片、纯华语片、演唱会/演奏会）放行高画质种子；保留 4K 优先与排除 3D/枪版/原盘。"""
         if not torrents:
             return [], ""
         row = None
@@ -4114,25 +4121,34 @@ class SmartMoviePushTest(_PluginBase):
         except Exception:
             row = None
         countries = str((row or {}).get("countries") or "")
-        genres = str((row or {}).get("genres") or "")
         title_str = str(getattr(media, "title", "") or (row or {}).get("title") or "")
+        orig_lang = str(getattr(media, "original_language", "") or "").strip().lower()
 
-        is_chinese = any(k in countries for k in ("中国大陆", "中国香港", "中国台湾", "华语", "香港", "台湾"))
-        is_concert = any(k in genres for k in ("音乐", "歌舞")) or any(k in title_str for k in ("演唱会", "音乐会", "演奏会"))
+        # 纯华语片：豆瓣地区含华语，且 TMDB 原语言不是外语（避免中外合拍外语片被误放行）
+        has_cn_region = any(k in countries for k in ("中国大陆", "中国香港", "中国台湾", "华语"))
+        is_chinese = has_cn_region and (orig_lang in ("", "zh", "cn", "yue", "cmn"))
+        # 仅限明确演唱会/音乐会/演奏会（不再按豆瓣「音乐/歌舞」类型宽泛放行，避免误放《爱乐之城》等剧情片）
+        is_concert = any(k in title_str for k in ("演唱会", "音乐会", "演奏会"))
 
         silent_kws = ("无对白", "默片", "不需字幕", "无需字幕", "无台词")
-        candidates: List[Tuple[int, Context]] = []
+        bad_kws = (
+            "bdmv", ".iso", "complete bluray", "bluray iso",
+            " 3d ", ".3d.", "hsbs", "sbs", "hou", "half-sbs",
+            "hdcam", ".cam.", " cam ", "hdts", ".ts.", "telecine", "dvdscr", "tc.",
+        )
+        candidates: List[Tuple[int, int, Context]] = []
         reason = ""
         for t in torrents:
             t_title = str(getattr(t, "title", "") or "")
             t_desc = str(getattr(t, "description", "") or "")
             combined = f"{t_title} {t_desc}"
-            low = t_title.lower()
+            low = f" {t_title.lower()} "
 
-            # 严格排除原盘目录/ISO（允许「原盘压制」的 rip），且必须为 1080p / 2160p / 4K
-            if any(bad in low for bad in ("bdmv", ".iso", "complete bluray", "bluray iso")):
+            if any(bad in low for bad in bad_kws):
                 continue
-            if not any(q in low for q in ("1080p", "2160p", "4k", "uhd")):
+            is_4k = any(q in low for q in ("2160p", "4k", "uhd"))
+            is_1080p = "1080p" in low
+            if not (is_4k or is_1080p):
                 continue
 
             is_silent_torrent = any(k in combined for k in silent_kws)
@@ -4143,16 +4159,18 @@ class SmartMoviePushTest(_PluginBase):
                 reason = (
                     "手动免中字直下" if force_bypass else
                     "无对白/默片免字幕" if is_silent_torrent else
-                    "华语电影免中字" if is_chinese else
-                    "音乐会/演奏会免字幕"
+                    "纯华语电影免中字" if is_chinese else
+                    "演唱会/演奏会免字幕"
                 )
             meta = MetaInfo(t_title, subtitle=t_desc)
             ctx = Context(meta_info=meta, media_info=media, torrent_info=t)
             seeders = int(getattr(t, "seeders", 0) or 0)
-            candidates.append((seeders, ctx))
+            # 严格 4K 优先（res_tier=2），其次 1080p（res_tier=1），同分辨率按做种人数降序
+            res_tier = 2 if is_4k else 1
+            candidates.append((res_tier, seeders, ctx))
 
-        candidates.sort(key=lambda x: x[0], reverse=True)
-        return [c for _, c in candidates], reason
+        candidates.sort(key=lambda x: (x[0], x[1]), reverse=True)
+        return [c for _, _, c in candidates], reason
 
     def _search_outcome(self, tmdb_id: int, keyword_index: Optional[int] = None,
                         purpose: str = "random", bypass_subtitle: bool = False) -> "SearchOutcome":
@@ -4210,6 +4228,9 @@ class SmartMoviePushTest(_PluginBase):
                     keywords = keywords[:2]
                 for site in mteam:
                     for keyword in keywords:
+                        budget = getattr(self, "_round_pt_budget", None)
+                        if isinstance(budget, dict) and purpose == "random" and budget.get("used", 0) >= budget.get("limit", 9999):
+                            break
                         torrents = self._request_mteam_torrents(site, keyword, purpose=purpose)
                         raw += len(torrents or [])
                         if not torrents:
@@ -7783,9 +7804,12 @@ class SmartMoviePushTest(_PluginBase):
             }
             site_unavailable = False
 
+            self._round_pt_budget = None if (month_task or test_mode) else {"used": 0, "limit": int(self._max_searches)}
+
             def try_bucket(items: List[MediaInfo], wanted: int) -> int:
                 nonlocal site_unavailable, scan_time_exhausted, stream_sent, stream_submitted
                 bucket_sent = 0
+                bucket_searched = 0
                 for media in items:
                     if site_unavailable or scan_time_exhausted:
                         break
@@ -7798,7 +7822,13 @@ class SmartMoviePushTest(_PluginBase):
                     if self._disk_guard_blocks_new():
                         logger.warning("扫描期间触发硬盘保护，停止本轮电影搜索")
                         break
-                    if (stream_sent if stream_auto else len(selected)) >= target or bucket_sent >= wanted:
+                    if (stream_sent if stream_auto else len(selected)) >= target:
+                        break
+                    if not month_task and not test_mode and bucket_searched >= wanted:
+                        break
+                    if (month_task or test_mode) and bucket_sent >= wanted:
+                        break
+                    if isinstance(self._round_pt_budget, dict) and self._round_pt_budget["used"] >= self._round_pt_budget["limit"]:
                         break
                     # 豆瓣片库候选按需精准映射到 TMDB/IMDb（命中缓存 0 次请求；映射失败跳过，绝不浪费 PT 额度）
                     if not getattr(media, "tmdb_id", None) and getattr(media, "douban_id", None):
@@ -7858,6 +7888,7 @@ class SmartMoviePushTest(_PluginBase):
                                 "status": "library", "checked_at": datetime.now().isoformat(timespec="seconds")}
                             continue
                         stats["searched"] += 1
+                        bucket_searched += 1
                         self._set_run_status(run_id, source, "搜索站点", f"正在查询 {media.title_year}", target=target, selected=len(selected), searched=stats["searched"], sent=stream_sent)
                         trace("资源查询", f"第 {stats['searched']}/{self._max_searches} 部：{media.title_year}，开始搜索站点 {self._site_ids}")
                         outcome = self._search_with_policy(media, purpose="random")
@@ -8077,6 +8108,7 @@ class SmartMoviePushTest(_PluginBase):
                     month_task_id,
                     last_run_at=datetime.now(tz=pytz.timezone(settings.TZ)).isoformat(timespec="seconds"),
                 )
+            self._round_pt_budget = None
             self._running_lock.release()
 
     @eventmanager.register(EventType.MessageAction)

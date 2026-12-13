@@ -15,6 +15,15 @@ _EXTRA_RE = re.compile(
 )
 
 _SPLIT_PART_RE = re.compile(r"(?i)(?:^|[._\s-])(?:cd|disc|disk|part|pt)\s*0?[1-4](?:$|[._\s-])")
+_EDITION_RE = re.compile(r"(?i)(?:director'?s?[\s._-]*cut|extended|theatrical|unrated|imax|remastered|special[\s._-]*edition|终极版|导演剪辑|加长版|剧场版)")
+_NON_YEAR_NUM_RE = re.compile(
+    r"(?i)(?:\d{3,4}\s*[x×*]\s*\d{3,4}|\d{3,4}[pi]\b|\d{3,5}\s*kbps\b|[xh]\.?26[45]\b)"
+)
+
+
+def _extract_years(filename: str):
+    cleaned = _NON_YEAR_NUM_RE.sub(" ", str(filename or ""))
+    return [int(v) for v in re.findall(r"(?<!\d)(?:19|20)\d{2}(?!\d)", cleaned)]
 
 
 def _is_multipart_single_movie(videos) -> bool:
@@ -38,16 +47,28 @@ def validate_movie_files(paths, expected_year=None):
         videos.append(path)
     if not videos:
         return "种子没有可识别的正片视频，未自动下载"
-    # 允许 2-3 个视频（常见于剧场版+导演剪辑版等多版本单部电影，或未按常规命名的单条花絮）；
-    # 超过 3 个视频且非标准分盘时仍按合集拦截。
     if len(videos) > 3 and not _is_multipart_single_movie(videos):
         return f"种子含 {len(videos)} 个视频文件，疑似合集/多片，未作为单片下载"
+    if 2 <= len(videos) <= 3 and not _is_multipart_single_movie(videos):
+        per_file_years = []
+        for v in videos:
+            ys = _extract_years(v.name)
+            if ys:
+                per_file_years.append(ys[0])
+        distinct_years = sorted(set(per_file_years))
+        if len(distinct_years) >= 2 and (distinct_years[-1] - distinct_years[0]) >= 1:
+            return f"种子含多部不同年份影片（{distinct_years}），疑似合集，未作为单片下载"
+        if not any(_EDITION_RE.search(v.stem) for v in videos):
+            stems = [re.sub(r"[\W_]+", "", v.stem.lower())[:12] for v in videos]
+            if len(set(stems)) == len(stems) and any(s1 and s2 and s1[:4] != s2[:4] for s1 in stems for s2 in stems):
+                return f"种子含 {len(videos)} 个不同名称正片文件，疑似合集，未作为单片下载"
+
     try:
         year = int(str(expected_year)[:4])
     except (TypeError, ValueError):
         year = 0
     if year:
-        years = [int(value) for value in re.findall(r"(?<!\d)(?:19|20)\d{2}(?!\d)", videos[0].name)]
+        years = _extract_years(videos[0].name)
         if years and all(abs(value - year) > 1 for value in years):
             return f"正片文件年份 {years[0]} 与目标 {year} 不符，未自动下载"
     return None
