@@ -27,7 +27,7 @@ class PTCoordinator:
         connection.commit()
         return connection
 
-    def reserve(self, interval_seconds=35, max_wait_seconds=120):
+    def reserve(self, interval_seconds=25, max_wait_seconds=120):
         """Reserve one request slot atomically across plugin instances and processes.
 
         Releases the SQLite write lock BEFORE sleeping so concurrent plugins/threads

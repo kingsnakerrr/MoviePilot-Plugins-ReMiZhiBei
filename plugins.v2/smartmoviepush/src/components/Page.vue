@@ -1136,7 +1136,7 @@ onUnmounted(() => {
         <VBtn :variant="activePage === 'catalog' ? 'flat' : 'text'" :color="activePage === 'catalog' ? 'primary' : undefined" role="tab" :aria-selected="activePage === 'catalog'" @click="switchPage('catalog')">电影片库</VBtn>
         <VBtn :variant="activePage === 'telegram' ? 'flat' : 'text'" :color="activePage === 'telegram' ? 'primary' : undefined" role="tab" :aria-selected="activePage === 'telegram'" @click="switchPage('telegram')">Telegram 设置</VBtn>
       </div>
-      <VChip size="small" variant="tonal" color="primary" class="page-version page-version-clickable" title="点击检查并升级到 GitHub 最新版" @click="openUpgradeDialog">v{{ summary.plugin_version || '1.0.10' }}</VChip>
+      <VChip size="small" variant="tonal" color="primary" class="page-version page-version-clickable" title="点击检查并升级到 GitHub 最新版" @click="openUpgradeDialog">v{{ summary.plugin_version || '1.0.11' }}</VChip>
     </div>
     <div v-if="activePage === 'random'" class="page-panel" role="tabpanel">
     <div class="status-grid mb-3">

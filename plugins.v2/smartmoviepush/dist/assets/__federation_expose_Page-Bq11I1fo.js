@@ -1518,7 +1518,7 @@ return (_ctx, _cache) => {
                 onClick: openUpgradeDialog
               }, {
                 default: _withCtx(() => [
-                  _createTextVNode("v" + _toDisplayString(summary.value.plugin_version || '1.0.10'), 1)
+                  _createTextVNode("v" + _toDisplayString(summary.value.plugin_version || '1.0.11'), 1)
                 ]),
                 _: 1
               })
@@ -4520,6 +4520,6 @@ return (_ctx, _cache) => {
 }
 
 };
-const Page = /*#__PURE__*/_export_sfc(_sfc_main, [['__scopeId',"data-v-d5c0b8a9"]]);
+const Page = /*#__PURE__*/_export_sfc(_sfc_main, [['__scopeId',"data-v-c393bd57"]]);
 
 export { Page as default };

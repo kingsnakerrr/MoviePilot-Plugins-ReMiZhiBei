@@ -5,8 +5,8 @@ TRANSIENT_PT_COOLDOWN_SECONDS = 5 * 60
 
 
 def scan_budget_exhausted(started_at: float, now: float) -> bool:
-    """Stop starting new PT searches once a scheduled scan used its time slice."""
-    return now - started_at >= SCAN_RUNTIME_BUDGET_SECONDS
+    """Disabled: bounded by per-round max_searches and 24h pt_daily_limit instead."""
+    return False
 
 
 def rotated_plans(plans: list, interval_minutes: int, timestamp: float) -> list:

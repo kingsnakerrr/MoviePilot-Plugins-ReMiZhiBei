@@ -93,7 +93,7 @@ class SmartMoviePush(_PluginBase):
     plugin_name = "智能下载电影资源_惹咪之北"
     plugin_desc = "从新片、近期口碑、经典热门和随机发现中筛选影视资源并推送或自动下载。"
     plugin_icon = "Telegram_A.png"
-    plugin_version = "1.0.10"
+    plugin_version = "1.0.11"
     plugin_author = "kingsnakerrr"
     author_url = "https://github.com/kingsnakerrr"
     plugin_config_prefix = "smartmoviepush_"
@@ -562,21 +562,27 @@ class SmartMoviePush(_PluginBase):
         if time.time() < float(self.get_data(self._pt_cooldown_key) or 0):
             return
         # 找馒头站点发 1 次轻量测试请求确认真正恢复
-        site = None
-        for sid in (self._site_ids or []):
-            cand = self._site_by_id(sid)
-            if cand and "m-team" in str(cand.get("domain") or cand.get("url") or "").lower():
-                site = cand
-                break
-        if not site:
+        apikey = ""
+        ua = "MoviePilot"
+        try:
+            site_oper = SiteOper()
+            for sid in (self._site_ids or []):
+                obj = site_oper.get(sid)
+                if not obj:
+                    continue
+                domain = str(getattr(obj, "domain", "") or getattr(obj, "url", "") or "").lower()
+                if "m-team" in domain:
+                    apikey = str(getattr(obj, "apikey", "") or "").strip()
+                    ua = str(getattr(obj, "ua", "") or "MoviePilot").strip() or "MoviePilot"
+                    break
+        except Exception:
+            return
+        if not apikey:
             self.save_data(self._pt_limit_paused_key, None)
             return
         try:
-            spider = MTorrentSpider(site)
-            if not spider._apikey:
-                return
             resp = RequestUtils(
-                headers={"Content-Type": "application/json", "x-api-key": spider._apikey, "User-Agent": str(spider._ua or "MoviePilot")},
+                headers={"Content-Type": "application/json", "x-api-key": apikey, "User-Agent": ua},
                 timeout=15,
             ).post_res(
                 "https://api.m-team.cc/api/torrent/search",
