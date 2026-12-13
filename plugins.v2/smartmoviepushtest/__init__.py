@@ -101,7 +101,7 @@ class SmartMoviePushTest(_PluginBase):
     plugin_name = "智能下载电影资源_惹咪之北_测试"
     plugin_desc = "基于豆瓣榜单与全分类片库（免登录、防反爬），支持可拖动分组与评分/评价人数筛选，精准映射 TMDB/IMDb 后推送或自动下载。"
     plugin_icon = "Telegram_A.png"
-    plugin_version = "1.1.5"
+    plugin_version = "1.1.6"
     plugin_author = "kingsnakerrr"
     author_url = "https://github.com/kingsnakerrr"
     plugin_config_prefix = "smartmoviepushtest_"
@@ -1537,6 +1537,12 @@ class SmartMoviePushTest(_PluginBase):
             emby_tmdb_ids=snapshot.get("tmdb_ids") or set(),
             emby_title_years=norm_title_years,
         )
+        try:
+            pruned_nr = self._prune_ingested_no_resource(snapshot.get("tmdb_ids") or set())
+            if pruned_nr:
+                self._append_plugin_log("无资源自动清理", f"媒体库核对发现 {pruned_nr} 部已入库，已自动移出无资源列表")
+        except Exception:
+            pass
         return {
             "success": True,
             "total_emby": len(snapshot.get("tmdb_ids") or set()),
@@ -5073,6 +5079,29 @@ class SmartMoviePushTest(_PluginBase):
     def _save_no_resource(self, records: List[dict]) -> None:
         self.save_data(self._no_resource_key, (records or [])[-2000:])
 
+    def _prune_ingested_no_resource(self, ingested_tmdb_ids: set) -> int:
+        """自动从「新电影无资源 / 随机无资源」及失败记录中移除已经入库的影片。"""
+        if not ingested_tmdb_ids:
+            return 0
+        id_set = {str(x) for x in ingested_tmdb_ids if str(x).strip()}
+        if not id_set:
+            return 0
+        removed = 0
+        with self._queue_lock:
+            legacy = self.get_data(self._no_resource_key) or []
+            if isinstance(legacy, list) and legacy:
+                kept = [r for r in legacy if not (isinstance(r, dict) and str(r.get("tmdb_id") or "") in id_set)]
+                if len(kept) < len(legacy):
+                    removed = len(legacy) - len(kept)
+                    self._save_no_resource(kept)
+            misses = self.get_data(self._search_misses_key) or []
+            if isinstance(misses, list) and misses:
+                kept_m = [r for r in misses if not (isinstance(r, dict) and str(r.get("tmdb_id") or "") in id_set)]
+                if len(kept_m) < len(misses):
+                    removed = max(removed, len(misses) - len(kept_m))
+                    self.save_data(self._search_misses_key, kept_m[-2000:])
+        return removed
+
     def _record_search_miss(self, media: MediaInfo, source: str, kind: str,
                             detail: str = "", add_to_no_resource_card: bool = True,
                             item_key: str = "") -> dict:
@@ -6684,6 +6713,9 @@ class SmartMoviePushTest(_PluginBase):
             tid_val = getattr(media, "tmdb_id", None) if media else None
             if tid_val and (mt is None or mt == MediaType.MOVIE or str(mt) in ("电影", "MediaType.MOVIE", "movie")):
                 self._get_catalog_db().mark_in_emby(tmdb_id=int(tid_val), in_emby=1)
+                pruned = self._prune_ingested_no_resource({str(int(tid_val))})
+                if pruned:
+                    self._append_plugin_log("无资源自动清理", f"影片 TMDB {int(tid_val)} 已整理入库，已自动移出无资源列表")
         except Exception as err:
             logger.debug(f"TransferComplete 实时标记豆瓣片库跳过：{err}")
         download_hash = str(data.get("download_hash") or "").strip().lower()
