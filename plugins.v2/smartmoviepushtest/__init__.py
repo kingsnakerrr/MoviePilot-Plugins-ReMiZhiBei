@@ -101,7 +101,7 @@ class SmartMoviePushTest(_PluginBase):
     plugin_name = "智能下载电影资源_惹咪之北_测试"
     plugin_desc = "基于豆瓣榜单与全分类片库（免登录、防反爬），支持可拖动分组与评分/评价人数筛选，精准映射 TMDB/IMDb 后推送或自动下载。"
     plugin_icon = "Telegram_A.png"
-    plugin_version = "1.1.8"
+    plugin_version = "1.1.9"
     plugin_author = "kingsnakerrr"
     author_url = "https://github.com/kingsnakerrr"
     plugin_config_prefix = "smartmoviepushtest_"
@@ -2091,7 +2091,7 @@ class SmartMoviePushTest(_PluginBase):
                     results = outcome.contexts
                     if not results:
                         with self._queue_lock:
-                            no_resource = self._load_no_resource()
+                            no_resource, _ = self._enrich_no_resource_items(self._load_no_resource(), fetch_tmdb=False)
                             for row in no_resource:
                                 if str(row.get("key")) == key:
                                     row["last_resource_check"] = datetime.now().isoformat(timespec="seconds")
@@ -5123,6 +5123,89 @@ class SmartMoviePushTest(_PluginBase):
                     self.save_data(self._search_misses_key, kept_m[-2000:])
         return removed
 
+    @staticmethod
+    def _format_release_age_cn(release_date_str: str, today_date=None) -> Tuple[int, str]:
+        """将上映日期格式化为 (天数, 日月文案)，如 '15天'、'1个月20天'、'5个月1天'、'待上映(12天)'。"""
+        raw = str(release_date_str or "").strip()[:10]
+        if len(raw) < 10:
+            return 99999, "未知"
+        try:
+            rd = datetime.strptime(raw, "%Y-%m-%d").date()
+        except ValueError:
+            return 99999, "未知"
+        today = today_date or datetime.now(tz=pytz.timezone(settings.TZ)).date()
+        delta_days = (today - rd).days
+        if delta_days < 0:
+            return delta_days, f"待上映({abs(delta_days)}天)"
+        if delta_days == 0:
+            return 0, "今日上映"
+        # 按自然月 + 天计算（如 1个月20天、5个月1天）
+        months = (today.year - rd.year) * 12 + (today.month - rd.month)
+        if today.day < rd.day:
+            months -= 1
+            prev_month_last_day = (today.replace(day=1) - timedelta(days=1)).day
+            days = prev_month_last_day - rd.day + today.day
+        else:
+            days = today.day - rd.day
+        if months <= 0:
+            return delta_days, f"{delta_days}天"
+        if days <= 0:
+            return delta_days, f"{months}个月"
+        return delta_days, f"{months}个月{days}天"
+
+    def _enrich_no_resource_items(self, items: List[dict], fetch_tmdb: bool = False) -> Tuple[List[dict], bool]:
+        """为无资源列表补全 release_date、已上映时长（月/天）并刷新新片/老片归类。"""
+        if not isinstance(items, list) or not items:
+            return items or [], False
+        today = datetime.now(tz=pytz.timezone(settings.TZ)).date()
+        db = self._get_catalog_db()
+        tmdb_api = TmdbApi() if fetch_tmdb else None
+        changed = False
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+            rd = str(item.get("release_date") or "").strip()[:10]
+            tid_raw = str(item.get("tmdb_id") or "").strip()
+            if len(rd) < 10 and tid_raw.isdigit():
+                try:
+                    row = db.get_movie_by_tmdb_id(int(tid_raw))
+                    if row and len(str(row.get("release_date") or "")) >= 10:
+                        rd = str(row["release_date"])[:10]
+                except Exception:
+                    pass
+            if len(rd) < 10 and tmdb_api and tid_raw.isdigit():
+                try:
+                    info = tmdb_api.get_info(mtype=MediaType.MOVIE, tmdbid=int(tid_raw))
+                    if isinstance(info, dict) and len(str(info.get("release_date") or "")) >= 10:
+                        rd = str(info["release_date"])[:10]
+                except Exception:
+                    pass
+            if rd and item.get("release_date") != rd:
+                item["release_date"] = rd
+                changed = True
+            age_days, age_text = self._format_release_age_cn(rd, today_date=today)
+            if item.get("release_age_text") != age_text:
+                item["release_age_text"] = age_text
+                changed = True
+            if age_days != 99999:
+                new_flag = age_days <= 180
+                if item.get("age_days") != age_days or item.get("is_new_movie") != new_flag:
+                    item["age_days"] = age_days
+                    item["is_new_movie"] = new_flag
+                    changed = True
+        return items, changed
+
+    def _refresh_no_resource_release_ages(self, fetch_tmdb: bool = True) -> int:
+        """每日 00:00 刷新无资源列表的上映时长，并将满 6 个月的新片自动移入老电影无资源。"""
+        with self._queue_lock:
+            legacy = self.get_data(self._no_resource_key) or []
+            if not isinstance(legacy, list) or not legacy:
+                return 0
+            updated, changed = self._enrich_no_resource_items(legacy, fetch_tmdb=fetch_tmdb)
+            if changed:
+                self._save_no_resource(updated)
+            return len(updated)
+
     def _record_search_miss(self, media: MediaInfo, source: str, kind: str,
                             detail: str = "", add_to_no_resource_card: bool = True,
                             item_key: str = "") -> dict:
@@ -7241,6 +7324,12 @@ class SmartMoviePushTest(_PluginBase):
     def midnight_maintenance(self) -> None:
         if not self._enabled:
             return
+        try:
+            cnt = self._refresh_no_resource_release_ages(fetch_tmdb=True)
+            if cnt:
+                self._append_plugin_log("无资源时间刷新", f"凌晨 00:00 已刷新 {cnt} 部无资源影片的上映时长与新老片分类")
+        except Exception as err:
+            logger.warning(f"凌晨刷新无资源上映时长失败：{err}")
         self.send_daily_completion_summary()
         self.cleanup_daily_messages()
 

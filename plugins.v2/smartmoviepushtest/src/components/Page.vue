@@ -1306,10 +1306,12 @@ const queueHeaders = [
 ]
 const noResourceHeaders = [
   { title: '影片', key: 'title' },
-  { title: '来源', key: 'source', width: 90 },
-  { title: '无资源次数', key: 'resource_misses', width: 110 },
-  { title: '最近检查', key: 'last_resource_check', width: 180 },
-  { title: '操作', key: 'actions', sortable: false, width: 110 },
+  { title: '上映时间', key: 'release_date', width: 115 },
+  { title: '已上映', key: 'release_age_text', width: 115 },
+  { title: '来源', key: 'source', width: 80 },
+  { title: '次数', key: 'resource_misses', width: 70 },
+  { title: '最近检查', key: 'last_resource_check', width: 165 },
+  { title: '操作', key: 'actions', sortable: false, width: 115 },
 ]
 const historyHeaders = [
   { title: '影片', key: 'title' },
@@ -1837,6 +1839,10 @@ onUnmounted(() => {
             <VBtn color="error" variant="tonal" :disabled="!noResourceSelected.length" @click="runAction('remove_no_resource', { keys: noResourceSelected })">移除选中</VBtn>
           </div>
           <VDataTable v-model="noResourceSelected" show-select :headers="noResourceHeaders" :items="visibleNoResourceItems" :search="noResourceSearch" :items-per-page="20" :items-per-page-options="pageSizes" item-value="key" density="compact" hover>
+            <template #item.release_date="{ item }">{{ item.release_date || '未知' }}</template>
+            <template #item.release_age_text="{ item }">
+              <VChip size="x-small" variant="tonal" :color="isNewNoResource(item) ? 'info' : 'secondary'">{{ item.release_age_text || '未知' }}</VChip>
+            </template>
             <template #item.source="{ item }">{{ item.source === 'annual' ? '年度' : (isNewNoResource(item) ? '新片' : '老片') }}</template>
             <template #item.actions="{ item }">
               <div class="d-flex ga-1">

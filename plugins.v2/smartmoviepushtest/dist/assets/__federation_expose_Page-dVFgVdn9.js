@@ -1625,10 +1625,12 @@ const queueHeaders = [
 ];
 const noResourceHeaders = [
   { title: '影片', key: 'title' },
-  { title: '来源', key: 'source', width: 90 },
-  { title: '无资源次数', key: 'resource_misses', width: 110 },
-  { title: '最近检查', key: 'last_resource_check', width: 180 },
-  { title: '操作', key: 'actions', sortable: false, width: 110 },
+  { title: '上映时间', key: 'release_date', width: 115 },
+  { title: '已上映', key: 'release_age_text', width: 115 },
+  { title: '来源', key: 'source', width: 80 },
+  { title: '次数', key: 'resource_misses', width: 70 },
+  { title: '最近检查', key: 'last_resource_check', width: 165 },
+  { title: '操作', key: 'actions', sortable: false, width: 115 },
 ];
 const historyHeaders = [
   { title: '影片', key: 'title' },
@@ -3920,6 +3922,21 @@ return (_ctx, _cache) => {
                                   density: "compact",
                                   hover: ""
                                 }, {
+                                  "item.release_date": _withCtx(({ item }) => [
+                                    _createTextVNode(_toDisplayString(item.release_date || '未知'), 1)
+                                  ]),
+                                  "item.release_age_text": _withCtx(({ item }) => [
+                                    _createVNode(_component_VChip, {
+                                      size: "x-small",
+                                      variant: "tonal",
+                                      color: isNewNoResource(item) ? 'info' : 'secondary'
+                                    }, {
+                                      default: _withCtx(() => [
+                                        _createTextVNode(_toDisplayString(item.release_age_text || '未知'), 1)
+                                      ]),
+                                      _: 2
+                                    }, 1032, ["color"])
+                                  ]),
                                   "item.source": _withCtx(({ item }) => [
                                     _createTextVNode(_toDisplayString(item.source === 'annual' ? '年度' : (isNewNoResource(item) ? '新片' : '老片')), 1)
                                   ]),
@@ -5640,6 +5657,6 @@ return (_ctx, _cache) => {
 }
 
 };
-const Page = /*#__PURE__*/_export_sfc(_sfc_main, [['__scopeId',"data-v-5e214900"]]);
+const Page = /*#__PURE__*/_export_sfc(_sfc_main, [['__scopeId',"data-v-c8398fcf"]]);
 
 export { Page as default };
