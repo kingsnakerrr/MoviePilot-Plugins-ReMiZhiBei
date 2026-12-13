@@ -101,7 +101,7 @@ class SmartMoviePushTest(_PluginBase):
     plugin_name = "智能下载电影资源_惹咪之北_测试"
     plugin_desc = "基于豆瓣榜单与全分类片库（免登录、防反爬），支持可拖动分组与评分/评价人数筛选，精准映射 TMDB/IMDb 后推送或自动下载。"
     plugin_icon = "Telegram_A.png"
-    plugin_version = "1.1.0"
+    plugin_version = "1.1.1"
     plugin_author = "kingsnakerrr"
     author_url = "https://github.com/kingsnakerrr"
     plugin_config_prefix = "smartmoviepushtest_"
@@ -1152,19 +1152,52 @@ class SmartMoviePushTest(_PluginBase):
             if cached and cached.get("tmdb_id"):
                 return self._catalog_row_to_mediainfo(cached)
 
+        search_chain = SearchChain()
         resolved: Optional[MediaInfo] = None
+
+        # Tier 1: MoviePilot 官方 SearchChain.recognize_media（走豆瓣 ID + 片名年份识别）
         try:
             meta = MetaInfo(f"{title} {year}".strip())
             meta.type = MediaType.MOVIE
-            resolved = self.chain.recognize_media(
+            resolved = search_chain.recognize_media(
                 meta=meta,
                 mtype=MediaType.MOVIE,
                 doubanid=did or None,
                 cache=True,
             )
         except Exception as err:
-            logger.debug(f"豆瓣映射 TMDB 异常（douban_id={did}, title={title}）：{err}")
+            logger.debug(f"豆瓣映射 Tier1 异常（douban_id={did}, title={title}）：{err}")
             resolved = None
+
+        # Tier 2: 兜底直查 TmdbApi.search_movies（精准校验片名与年份 ±2 年）
+        if not resolved or not getattr(resolved, "tmdb_id", None):
+            try:
+                tmdb_api = TmdbApi()
+                hits = tmdb_api.search_movies(title, year=year) if year.isdigit() else tmdb_api.search_movies(title)
+                if not hits and year.isdigit():
+                    hits = tmdb_api.search_movies(title)
+                norm_target = _normalize_douban_title(title)
+                src_y = int(year) if year.isdigit() else 0
+                best_id = None
+                for h in (hits or [])[:8]:
+                    hid = h.get("id")
+                    if not hid:
+                        continue
+                    hy_str = str(h.get("release_date") or "")[:4]
+                    hy = int(hy_str) if hy_str.isdigit() else 0
+                    if src_y > 0 and hy > 0 and abs(src_y - hy) > 2:
+                        continue
+                    ht = _normalize_douban_title(h.get("title") or "")
+                    hot = _normalize_douban_title(h.get("original_title") or "")
+                    if norm_target and (ht == norm_target or hot == norm_target):
+                        best_id = int(hid)
+                        break
+                    if best_id is None:
+                        best_id = int(hid)
+                if best_id:
+                    resolved = search_chain.recognize_media(tmdbid=best_id, mtype=MediaType.MOVIE)
+            except Exception as err:
+                logger.debug(f"豆瓣映射 Tier2 异常（douban_id={did}, title={title}）：{err}")
 
         if not resolved or not getattr(resolved, "tmdb_id", None):
             return None
