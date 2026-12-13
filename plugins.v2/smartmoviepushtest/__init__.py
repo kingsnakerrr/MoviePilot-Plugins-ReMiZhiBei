@@ -101,7 +101,7 @@ class SmartMoviePushTest(_PluginBase):
     plugin_name = "智能下载电影资源_惹咪之北_测试"
     plugin_desc = "基于豆瓣榜单与全分类片库（免登录、防反爬），支持可拖动分组与评分/评价人数筛选，精准映射 TMDB/IMDb 后推送或自动下载。"
     plugin_icon = "Telegram_A.png"
-    plugin_version = "1.0.2"
+    plugin_version = "1.0.3"
     plugin_author = "kingsnakerrr"
     author_url = "https://github.com/kingsnakerrr"
     plugin_config_prefix = "smartmoviepushtest_"
@@ -1309,16 +1309,18 @@ class SmartMoviePushTest(_PluginBase):
                     ))
             else:
                 # 按年份倒序拉取（end_year -> start_year，每年最多 500 部豆瓣热门电影）
-                for yr in range(y_end, y_start - 1, -1):
+                total_y = max(1, y_end - y_start + 1)
+                for y_idx, yr in enumerate(range(y_end, y_start - 1, -1), 1):
+                    prefix = f"[{y_idx}/{total_y}] {yr} 年 · "
                     tasks.append((
                         f"{yr} 年豆瓣热门",
                         f"year_{yr}",
-                        lambda y=yr: self._fetch_douban_recommend(
+                        lambda y=yr, pf=prefix: self._fetch_douban_recommend(
                             api,
                             tags=str(y),
                             sort="T",
                             max_pages=max(1, min(25, int(pages_per_tag or 25))),
-                            min_votes_stop=mv,
+                            progress_prefix=pf,
                         ),
                     ))
 
@@ -1405,6 +1407,15 @@ class SmartMoviePushTest(_PluginBase):
             time.sleep(0.25)
         return out
 
+    def _sleep_cancelable(self, seconds: float) -> bool:
+        """可被取消信号立即打断的休眠；若已取消返回 True。"""
+        end = time.monotonic() + max(0.0, float(seconds))
+        while time.monotonic() < end:
+            if self._catalog_cancel_event.is_set():
+                return True
+            time.sleep(min(0.25, max(0.05, end - time.monotonic())))
+        return self._catalog_cancel_event.is_set()
+
     def _fetch_douban_recommend(
         self,
         api: DoubanApi,
@@ -1414,36 +1425,51 @@ class SmartMoviePushTest(_PluginBase):
         default_genre: str = "",
         default_country: str = "",
         min_votes_stop: int = 0,
+        progress_prefix: str = "",
     ) -> List[Dict[str, Any]]:
         out: List[Dict[str, Any]] = []
         count = 20
-        low_vote_pages = 0
+        backoff_steps = (5, 15, 30, 60)
         for p in range(max_pages):
             if self._catalog_cancel_event.is_set():
                 break
-            res = api.movie_recommend(tags=tags, sort=sort, start=p * count, count=count)
+            res = None
+            for attempt in range(len(backoff_steps) + 1):
+                if self._catalog_cancel_event.is_set():
+                    return out
+                try:
+                    res = api.movie_recommend(tags=tags, sort=sort, start=p * count, count=count)
+                except Exception as err:
+                    logger.warning(f"豆瓣 recommend 请求异常（tags={tags}, p={p}）：{err}")
+                    res = None
+                if isinstance(res, dict) and (res.get("items") is not None or int(res.get("total") or 0) == 0):
+                    break
+                if attempt < len(backoff_steps):
+                    wait_s = backoff_steps[attempt]
+                    self._catalog_sync_state["message"] = (
+                        f"{progress_prefix}豆瓣短暂限流，等待 {wait_s} 秒后自动重试（第 {attempt + 1}/{len(backoff_steps)} 次）…"
+                    )
+                    if self._sleep_cancelable(wait_s):
+                        return out
             if not isinstance(res, dict):
+                logger.warning(f"豆瓣 recommend 多次重试仍无响应（tags={tags}, p={p}），跳过剩余页")
                 break
             items = res.get("items") or []
             if not items:
                 break
-            page_max_votes = 0
             for raw in items:
                 parsed = parse_douban_item(raw, default_genre=default_genre, default_country=default_country)
                 if parsed:
                     out.append(parsed)
-                    if int(parsed.get("douban_votes") or 0) > page_max_votes:
-                        page_max_votes = int(parsed["douban_votes"])
-            if min_votes_stop > 0 and page_max_votes < min_votes_stop:
-                low_vote_pages += 1
-                if low_vote_pages >= 2:
-                    break
-            else:
-                low_vote_pages = 0
+            if progress_prefix:
+                self._catalog_sync_state["message"] = (
+                    f"{progress_prefix}第 {p + 1}/{max_pages} 页 · 本年已抓 {len(out)} 部"
+                )
             total = int(res.get("total") or 0)
             if (p + 1) * count >= total or len(items) < count:
                 break
-            time.sleep(0.2)
+            if self._sleep_cancelable(0.55):
+                break
         return out
 
     def sync_catalog_emby_job(self, force: bool = False) -> Dict[str, Any]:
