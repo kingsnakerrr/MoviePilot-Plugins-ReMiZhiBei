@@ -570,6 +570,50 @@ class DoubanCatalogDB:
                 "pages": max(1, (total + page_size - 1) // page_size),
             }
 
+    def prune_movies(
+        self,
+        min_score: Optional[float] = None,
+        min_votes: Optional[int] = None,
+        keep_in_emby: bool = True,
+    ) -> int:
+        """按条件清理低于指定评分或低于指定评价人数的影片，返回删除数量。"""
+        conds: List[str] = []
+        params: List[Any] = []
+        if min_score is not None and float(min_score) > 0:
+            conds.append("douban_score < ?")
+            params.append(float(min_score))
+        if min_votes is not None and int(min_votes) > 0:
+            conds.append("douban_votes < ?")
+            params.append(int(min_votes))
+        if not conds:
+            return 0
+        where_sql = f"({' OR '.join(conds)})"
+        if keep_in_emby:
+            where_sql += " AND in_emby = 0"
+        with self._lock, self._connect() as conn:
+            cur = conn.execute(f"DELETE FROM douban_movies WHERE {where_sql}", params)
+            deleted = int(cur.rowcount or 0)
+        if deleted >= 500:
+            try:
+                with self._lock, self._connect() as conn:
+                    conn.execute("VACUUM")
+            except Exception:
+                pass
+        return deleted
+
+    def clear_all(self) -> int:
+        """清空整个本地豆瓣电影片库，返回删除数量。"""
+        with self._lock, self._connect() as conn:
+            total = int(conn.execute("SELECT COUNT(*) FROM douban_movies").fetchone()[0])
+            conn.execute("DELETE FROM douban_movies")
+            conn.execute("DELETE FROM meta WHERE key IN ('last_sync_at', 'last_emby_sync_at')")
+        try:
+            with self._lock, self._connect() as conn:
+                conn.execute("VACUUM")
+        except Exception:
+            pass
+        return total
+
     def backup_to(self, backup_dir: str = "/config/backups") -> str:
         os.makedirs(backup_dir, exist_ok=True)
         ts = datetime.now().strftime("%Y%m%d_%H%M%S")

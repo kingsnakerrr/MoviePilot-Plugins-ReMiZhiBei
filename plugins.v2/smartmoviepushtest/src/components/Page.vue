@@ -794,6 +794,73 @@ const activeBucketSummary = computed(() => {
     .join(' · ') || '未启用分组'
 })
 
+const catalogPruneForm = ref({
+  min_score: '',
+  min_votes: '',
+  keep_in_emby: true,
+})
+
+async function pruneCatalogMovies() {
+  const ms = catalogPruneForm.value.min_score
+  const mv = catalogPruneForm.value.min_votes
+  if ((ms === '' || ms === null) && (mv === '' || mv === null)) {
+    error.value = '请至少填写「删除低于豆瓣分」或「删除低于评价人数」中的一项'
+    return
+  }
+  const desc = [
+    ms !== '' && ms !== null ? `豆瓣分 < ${ms}` : '',
+    mv !== '' && mv !== null ? `评价人数 < ${mv}` : '',
+  ].filter(Boolean).join(' 或 ')
+  if (!window.confirm(`确认清理片库中 ${desc} 的影片（${catalogPruneForm.value.keep_in_emby ? '保留已入库影片' : '包含已入库影片'}）吗？`)) {
+    return
+  }
+  loading.value = true
+  error.value = ''
+  try {
+    const response = await props.api.post('plugin/SmartMoviePushTest/ui_action', {
+      action: 'catalog_prune',
+      access_token: accessToken.value,
+      min_score: ms !== '' && ms !== null ? Number(ms) : null,
+      min_votes: mv !== '' && mv !== null ? Number(mv) : null,
+      keep_in_emby: Boolean(catalogPruneForm.value.keep_in_emby),
+    })
+    const body = envelope(response)
+    if (body?.success === false) {
+      error.value = body.message || '清理片库失败'
+      return
+    }
+    message.value = body?.message || '清理完成'
+    if (body?.data?.stats) catalogStats.value = body.data.stats
+  } finally {
+    loading.value = false
+  }
+}
+
+async function clearCatalogAll() {
+  if (!window.confirm('确认清空整个本地豆瓣电影片库吗？清空后不会影响 Emby 已入库影片，可随时重新按新门槛拉取。')) {
+    return
+  }
+  loading.value = true
+  error.value = ''
+  try {
+    const response = await props.api.post('plugin/SmartMoviePushTest/ui_action', {
+      action: 'catalog_clear',
+      access_token: accessToken.value,
+    })
+    const body = envelope(response)
+    if (body?.success === false) {
+      error.value = body.message || '清空片库失败'
+      return
+    }
+    message.value = body?.message || '已清空豆瓣片库'
+    if (body?.data?.stats) catalogStats.value = body.data.stats
+    catalogItems.value = []
+    catalogTotal.value = 0
+  } finally {
+    loading.value = false
+  }
+}
+
 function openBucketRulesDialog() {
   const current = Array.isArray(state.value?.settings?.bucket_rules) && state.value.settings.bucket_rules.length
     ? state.value.settings.bucket_rules
@@ -1415,6 +1482,16 @@ onUnmounted(() => {
         <div v-if="catalogSync.running || catalogSync.message" class="mt-3">
           <VProgressLinear v-if="catalogSync.running" :model-value="catalogSync.percent || 0" color="primary" height="6" rounded class="mb-1" />
           <div class="text-caption text-medium-emphasis">{{ catalogSync.phase ? `[${catalogSync.phase}] ` : '' }}{{ catalogSync.message }}</div>
+        </div>
+      </div>
+      <div class="monthly-task-row pa-3 mt-3">
+        <div class="text-subtitle-2 font-weight-bold mb-2">清理与重置片库（调试门槛专用；只清理本地豆瓣片库记录，不会删除 Emby 电影）</div>
+        <div class="d-flex flex-wrap align-center ga-2">
+          <VTextField v-model="catalogPruneForm.min_score" label="删除低于豆瓣分(留空不限)" type="number" step="0.1" density="compact" hide-details style="max-width: 195px" :disabled="catalogSync.running" />
+          <VTextField v-model="catalogPruneForm.min_votes" label="删除低于评价人数(留空不限)" type="number" density="compact" hide-details style="max-width: 205px" :disabled="catalogSync.running" />
+          <VSwitch v-model="catalogPruneForm.keep_in_emby" label="保留已入库" color="success" density="compact" hide-details :disabled="catalogSync.running" />
+          <VBtn color="warning" variant="tonal" :loading="loading" :disabled="catalogSync.running" @click="pruneCatalogMovies">按条件清理</VBtn>
+          <VBtn color="error" variant="tonal" :loading="loading" :disabled="catalogSync.running" @click="clearCatalogAll">清空整个片库</VBtn>
         </div>
       </div>
     </VCard>

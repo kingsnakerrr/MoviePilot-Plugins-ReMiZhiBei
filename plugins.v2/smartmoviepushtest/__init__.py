@@ -101,7 +101,7 @@ class SmartMoviePushTest(_PluginBase):
     plugin_name = "智能下载电影资源_惹咪之北_测试"
     plugin_desc = "基于豆瓣榜单与全分类片库（免登录、防反爬），支持可拖动分组与评分/评价人数筛选，精准映射 TMDB/IMDb 后推送或自动下载。"
     plugin_icon = "Telegram_A.png"
-    plugin_version = "1.0.1"
+    plugin_version = "1.0.2"
     plugin_author = "kingsnakerrr"
     author_url = "https://github.com/kingsnakerrr"
     plugin_config_prefix = "smartmoviepushtest_"
@@ -1650,6 +1650,57 @@ class SmartMoviePushTest(_PluginBase):
         except Exception as err:
             return {"success": False, "message": f"备份失败：{err}"}
 
+    def _api_catalog_prune(self, payload: dict) -> dict:
+        if self._catalog_sync_state.get("running"):
+            return {"success": False, "message": "当前有拉取任务正在运行，请先取消后再清理"}
+        def _opt_float(v):
+            if v in (None, "", "null"):
+                return None
+            f = float(v)
+            return f if f > 0 else None
+        def _opt_int(v):
+            if v in (None, "", "null"):
+                return None
+            n = int(v)
+            return n if n > 0 else None
+        try:
+            min_score = _opt_float(payload.get("min_score"))
+            min_votes = _opt_int(payload.get("min_votes"))
+        except (TypeError, ValueError):
+            return {"success": False, "message": "评分或评价人数格式不正确"}
+        if min_score is None and min_votes is None:
+            return {"success": False, "message": "请至少填写「删除低于豆瓣分」或「删除低于评价人数」中的一项"}
+        keep_in_emby = bool(payload.get("keep_in_emby", True))
+        deleted = self._get_catalog_db().prune_movies(
+            min_score=min_score,
+            min_votes=min_votes,
+            keep_in_emby=keep_in_emby,
+        )
+        stats = self._get_catalog_db().get_stats()
+        cond_desc = []
+        if min_score is not None:
+            cond_desc.append(f"豆瓣分<{min_score}")
+        if min_votes is not None:
+            cond_desc.append(f"评价人数<{min_votes}")
+        self._append_plugin_log("豆瓣片库", f"按条件清理({' 或 '.join(cond_desc)}，{'保留已入库' if keep_in_emby else '含已入库'})：删除 {deleted} 部，剩余 {stats['total']} 部")
+        return {
+            "success": True,
+            "message": f"清理完成：已删除 {deleted} 部，当前片库剩余 {stats['total']} 部",
+            "data": {"deleted": deleted, "stats": stats},
+        }
+
+    def _api_catalog_clear(self) -> dict:
+        if self._catalog_sync_state.get("running"):
+            return {"success": False, "message": "当前有拉取任务正在运行，请先取消后再清空"}
+        deleted = self._get_catalog_db().clear_all()
+        stats = self._get_catalog_db().get_stats()
+        self._append_plugin_log("豆瓣片库", f"手动清空本地豆瓣片库：已移除全部 {deleted} 部影片")
+        return {
+            "success": True,
+            "message": f"已清空本地豆瓣片库（共移除 {deleted} 部影片），可重新按新条件拉取",
+            "data": {"deleted": deleted, "stats": stats},
+        }
+
     def _api_catalog_queue_movies(self, payload: dict) -> dict:
         raw_douban_ids = [str(x).strip() for x in (payload.get("douban_ids") or []) if str(x).strip()]
         raw_tmdb_ids = [int(str(x)) for x in (payload.get("tmdb_ids") or []) if str(x).isdigit()]
@@ -3194,6 +3245,10 @@ class SmartMoviePushTest(_PluginBase):
             return self._api_catalog_sync_emby()
         elif action == "catalog_backup":
             return self._api_catalog_backup()
+        elif action == "catalog_prune":
+            return self._api_catalog_prune(payload)
+        elif action == "catalog_clear":
+            return self._api_catalog_clear()
         elif action == "catalog_queue_movies":
             return self._api_catalog_queue_movies(payload)
         elif action == "catalog_suppress_movie":
