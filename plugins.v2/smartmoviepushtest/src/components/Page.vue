@@ -624,6 +624,36 @@ const catalogMobileFiltersOpen = ref(false)
 const isQuickSyncRunning = computed(() =>
   catalogBusyAction.value === 'quick' || (Boolean(catalogSync.value?.running) && catalogSync.value?.params?.mode === 'quick')
 )
+function formatShanghaiDateLines(raw) {
+  const s = String(raw || '').trim()
+  if (!s) return { date: '-', time: '' }
+  try {
+    // 若无时区偏移，按东八区（上海）直接解析；若带时区则转 Asia/Shanghai
+    const hasTz = /[zZ]|[+-]\d{2}:?\d{2}$/.test(s)
+    const d = new Date(hasTz ? s : s.replace(' ', 'T') + '+08:00')
+    if (!Number.isNaN(d.getTime())) {
+      const parts = new Intl.DateTimeFormat('zh-CN', {
+        timeZone: 'Asia/Shanghai',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit',
+        hour12: false,
+      }).formatToParts(d)
+      const g = (t) => (parts.find(p => p.type === t)?.value || '00')
+      return {
+        date: `${g('year')}.${g('month')}.${g('day')}`,
+        time: `${g('hour')}:${g('minute')}:${g('second')}`,
+      }
+    }
+  } catch {}
+  const m = s.match(/(\d{4})[-./](\d{2})[-./](\d{2})[T\s](\d{2}:\d{2}:\d{2})/)
+  if (m) return { date: `${m[1]}.${m[2]}.${m[3]}`, time: m[4] }
+  return { date: s, time: '' }
+}
+
 function formatVotesShort(n) {
   const v = Number(n || 0)
   if (!Number.isFinite(v) || v <= 0) return '0'
@@ -1306,12 +1336,12 @@ const queueHeaders = [
 ]
 const noResourceHeaders = [
   { title: '影片', key: 'title' },
-  { title: '上映时间', key: 'release_date', width: 115 },
-  { title: '已上映', key: 'release_age_text', width: 115 },
-  { title: '来源', key: 'source', width: 80 },
-  { title: '次数', key: 'resource_misses', width: 70 },
-  { title: '最近检查', key: 'last_resource_check', width: 165 },
-  { title: '操作', key: 'actions', sortable: false, width: 115 },
+  { title: '上映时间', key: 'release_date', width: 112 },
+  { title: '已上映', key: 'release_age_text', width: 108 },
+  { title: 'MP订阅', key: 'subscribed', width: 86 },
+  { title: '来源', key: 'source', width: 68 },
+  { title: '最近检查', key: 'last_resource_check', width: 112 },
+  { title: '操作', key: 'actions', sortable: false, width: 120 },
 ]
 const historyHeaders = [
   { title: '影片', key: 'title' },
@@ -1836,14 +1866,25 @@ onUnmounted(() => {
           <div class="d-flex flex-wrap ga-2 mb-3">
             <VTextField v-model="noResourceSearch" label="搜索影片" prepend-inner-icon="mdi-magnify" clearable hide-details style="min-width: 220px" />
             <VBtn color="primary" variant="tonal" :disabled="!noResourceSelected.length || state.resource_recheck?.running" @click="runAction('recheck_no_resource', { keys: noResourceSelected })">批量发送下载（{{ noResourceSelected.length }}）</VBtn>
+            <VBtn color="success" variant="tonal" :loading="loading" @click="runAction('subscribe_new_no_resource', { keys: noResourceSelected })">{{ noResourceSelected.length ? `选中转 MP 订阅（${noResourceSelected.length}）` : '一键新片转 MP 订阅' }}</VBtn>
             <VBtn color="error" variant="tonal" :disabled="!noResourceSelected.length" @click="runAction('remove_no_resource', { keys: noResourceSelected })">移除选中</VBtn>
           </div>
           <VDataTable v-model="noResourceSelected" show-select :headers="noResourceHeaders" :items="visibleNoResourceItems" :search="noResourceSearch" :items-per-page="20" :items-per-page-options="pageSizes" item-value="key" density="compact" hover>
-            <template #item.release_date="{ item }">{{ item.release_date || '未知' }}</template>
+            <template #item.release_date="{ item }">{{ item.release_date && !String(item.release_date).endsWith('-01-01') ? item.release_date : '未知' }}</template>
             <template #item.release_age_text="{ item }">
               <VChip size="x-small" variant="tonal" :color="isNewNoResource(item) ? 'info' : 'secondary'">{{ item.release_age_text || '未知' }}</VChip>
             </template>
+            <template #item.subscribed="{ item }">
+              <VChip v-if="item.subscribed" size="x-small" variant="flat" color="success">已订阅</VChip>
+              <VChip v-else size="x-small" variant="tonal" color="secondary">未订阅</VChip>
+            </template>
             <template #item.source="{ item }">{{ item.source === 'annual' ? '年度' : (isNewNoResource(item) ? '新片' : '老片') }}</template>
+            <template #item.last_resource_check="{ item }">
+              <div style="line-height: 1.25; white-space: nowrap;">
+                <div>{{ formatShanghaiDateLines(item.last_resource_check).date }}</div>
+                <div class="text-caption text-medium-emphasis">{{ formatShanghaiDateLines(item.last_resource_check).time }}</div>
+              </div>
+            </template>
             <template #item.actions="{ item }">
               <div class="d-flex ga-1">
                 <VBtn size="small" color="success" variant="tonal" :disabled="state.resource_recheck?.running" @click="runAction('recheck_no_resource', { keys: [item.key] })">发送下载</VBtn>

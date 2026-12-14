@@ -31,6 +31,8 @@ from fastapi import Body, Response
 
 from app.chain.download import DownloadChain
 from app.chain.search import SearchChain
+from app.chain.subscribe import SubscribeChain
+from app.db.subscribe_oper import SubscribeOper
 from app.chain.tmdb import TmdbChain
 from app.core.config import settings
 from app.core.context import Context, MediaInfo, TorrentInfo
@@ -101,7 +103,7 @@ class SmartMoviePushTest(_PluginBase):
     plugin_name = "智能下载电影资源_惹咪之北_测试"
     plugin_desc = "基于豆瓣榜单与全分类片库（免登录、防反爬），支持可拖动分组与评分/评价人数筛选，精准映射 TMDB/IMDb 后推送或自动下载。"
     plugin_icon = "Telegram_A.png"
-    plugin_version = "1.1.9"
+    plugin_version = "1.2.0"
     plugin_author = "kingsnakerrr"
     author_url = "https://github.com/kingsnakerrr"
     plugin_config_prefix = "smartmoviepushtest_"
@@ -123,6 +125,7 @@ class SmartMoviePushTest(_PluginBase):
     }
     _auto_push = False
     _auto_download = True
+    _auto_subscribe_new_no_resource = True
     _random_download_enabled = True
     _onlyonce = False
     _cron = "0 * * * *"
@@ -234,6 +237,7 @@ class SmartMoviePushTest(_PluginBase):
         self._enabled = bool(config.get("enabled", False))
         self._auto_push = bool(config.get("auto_push", False))
         self._auto_download = True
+        self._auto_subscribe_new_no_resource = bool(config.get("auto_subscribe_new_no_resource", True))
         self._random_download_enabled = True
         self._annual_dispatch_enabled = bool(config.get("annual_dispatch_enabled", False))
         self._annual_dispatch_count = max(1, min(int(config.get("annual_dispatch_count") or 5), 50))
@@ -326,6 +330,7 @@ class SmartMoviePushTest(_PluginBase):
             "enabled": self._enabled,
             "auto_push": self._auto_push,
             "auto_download": self._auto_download,
+            "auto_subscribe_new_no_resource": self._auto_subscribe_new_no_resource,
             "random_download_enabled": self._random_download_enabled,
             "annual_dispatch_enabled": self._annual_dispatch_enabled,
             "annual_dispatch_count": self._annual_dispatch_count,
@@ -3364,6 +3369,8 @@ class SmartMoviePushTest(_PluginBase):
             result = self._api_recheck_no_resource(payload.get("keys"), str(payload.get("source") or "all"), bypass_subtitle=bool(payload.get("bypass_subtitle")))
         elif action == "remove_no_resource":
             result = self._api_remove_no_resource(payload.get("keys"))
+        elif action == "subscribe_new_no_resource":
+            result = self._api_subscribe_new_no_resource(payload)
         elif action == "remove_suppressed":
             result = self._api_remove_suppressed(str(payload.get("tmdb_id") or ""))
         elif action == "clear_suppressed":
@@ -5153,37 +5160,173 @@ class SmartMoviePushTest(_PluginBase):
             return delta_days, f"{months}个月"
         return delta_days, f"{months}个月{days}天"
 
+    def _active_mp_subscribed_sets(self) -> Tuple[set, set, set]:
+        """读取 MoviePilot 当前全部有效订阅，用于去重与展示「已订阅」状态（兼容 TMDB / 豆瓣 / 片名年份）。"""
+        tmdb_ids, douban_ids, title_years = set(), set(), set()
+        try:
+            subs = SubscribeOper().list() or []
+            for s in subs:
+                src = str(getattr(s, "media_source", "") or "").strip().lower()
+                mid = str(getattr(s, "media_id", "") or "").strip()
+                if mid:
+                    if src in ("themoviedb", "tmdb"):
+                        tmdb_ids.add(mid)
+                    elif src == "douban":
+                        douban_ids.add(mid)
+                nm = _normalize_douban_title(str(getattr(s, "name", "") or ""))
+                yr = str(getattr(s, "year", "") or "")[:4]
+                if nm and yr.isdigit():
+                    title_years.add((nm, yr))
+        except Exception as err:
+            logger.debug(f"读取 MP 订阅列表跳过：{err}")
+        return tmdb_ids, douban_ids, title_years
+
+    def _is_item_subscribed(self, item: dict, sub_tmdb: set, sub_douban: set, sub_ty: set) -> bool:
+        tid = str(item.get("tmdb_id") or "").strip()
+        if tid and tid in sub_tmdb:
+            return True
+        did = str(item.get("douban_id") or "").strip()
+        if did and did in sub_douban:
+            return True
+        raw_title = str(item.get("title") or "")
+        clean_title = re.sub(r"\s*\((?:19|20)\d{2}\)\s*$", "", raw_title).strip()
+        nm = _normalize_douban_title(clean_title)
+        yr = str(item.get("year") or item.get("release_date") or "")[:4]
+        if not yr.isdigit():
+            m = re.search(r"\(((?:19|20)\d{2})\)", raw_title)
+            if m:
+                yr = m.group(1)
+        return bool(nm and yr.isdigit() and (nm, yr) in sub_ty)
+
+    def _ensure_mp_movie_subscribe(
+        self,
+        tmdb_id: int,
+        title: str,
+        year: str = "",
+        douban_id: str = "",
+    ) -> Tuple[bool, str]:
+        """为无资源新片创建 MoviePilot 原生电影订阅（已存在则自动跳过，绝不重复）。"""
+        sub_tmdb, sub_douban, sub_ty = self._active_mp_subscribed_sets()
+        clean_title = re.sub(r"\s*\((?:19|20)\d{2}\)\s*$", "", str(title or "")).strip()
+        yr = str(year or "")[:4]
+        if not yr.isdigit():
+            m = re.search(r"\(((?:19|20)\d{2})\)", str(title or ""))
+            yr = m.group(1) if m else ""
+        probe = {"tmdb_id": tmdb_id, "douban_id": douban_id, "title": clean_title, "year": yr}
+        if self._is_item_subscribed(probe, sub_tmdb, sub_douban, sub_ty):
+            return False, "已在 MP 订阅中"
+        try:
+            sid, msg = SubscribeChain().add(
+                title=clean_title or str(tmdb_id),
+                year=yr,
+                mtype=MediaType.MOVIE,
+                media_source=MediaSource.TMDB,
+                media_id=str(int(tmdb_id)),
+                username="SmartMoviePushTest",
+                message=False,
+                exist_ok=True,
+            )
+            if sid:
+                return True, f"已添加 MP 订阅 #{sid}"
+            return False, str(msg or "未创建订阅")
+        except Exception as err:
+            logger.warning(f"自动转 MP 订阅失败（TMDB {tmdb_id} {clean_title}）：{err}")
+            return False, f"订阅异常：{type(err).__name__}"
+
+    def _api_subscribe_new_no_resource(self, payload: dict) -> dict:
+        """一键将选中或全部未订阅的新电影无资源转入 MoviePilot 原生订阅。"""
+        keys = payload.get("keys")
+        selected = {str(k) for k in keys} if isinstance(keys, list) and keys else None
+        items, _ = self._enrich_no_resource_items(self._load_no_resource(), fetch_tmdb=False)
+        targets = []
+        for it in items:
+            if selected is not None:
+                if str(it.get("key") or "") in selected:
+                    targets.append(it)
+            else:
+                if it.get("is_new_movie") and not it.get("subscribed"):
+                    targets.append(it)
+        if not targets:
+            return {"success": True, "message": "当前没有需要新增 MP 订阅的新片（可能均已订阅）"}
+        added, existed, failed = 0, 0, 0
+        for it in targets:
+            tid_raw = str(it.get("tmdb_id") or "").strip()
+            if not tid_raw.isdigit():
+                failed += 1
+                continue
+            ok, msg = self._ensure_mp_movie_subscribe(
+                tmdb_id=int(tid_raw),
+                title=str(it.get("title") or ""),
+                year=str(it.get("release_date") or it.get("year") or "")[:4],
+                douban_id=str(it.get("douban_id") or ""),
+            )
+            if ok:
+                added += 1
+            elif "已在 MP 订阅" in msg or "已存在" in msg:
+                existed += 1
+            else:
+                failed += 1
+        if added:
+            self._append_plugin_log("联动 MP 订阅", f"手动批量转入 MP 原生订阅：新增 {added} 部，已订阅跳过 {existed} 部")
+        return {
+            "success": True,
+            "message": f"转 MP 订阅完成：新增 {added} 部，已订阅跳过 {existed} 部" + (f"，失败 {failed} 部" if failed else ""),
+        }
+
     def _enrich_no_resource_items(self, items: List[dict], fetch_tmdb: bool = False) -> Tuple[List[dict], bool]:
-        """为无资源列表补全 release_date、已上映时长（月/天）并刷新新片/老片归类。"""
+        """为无资源列表补全 TMDB 精确上映时间、已上映时长（月/天）与 MP 实时订阅状态。"""
         if not isinstance(items, list) or not items:
             return items or [], False
         today = datetime.now(tz=pytz.timezone(settings.TZ)).date()
         db = self._get_catalog_db()
         tmdb_api = TmdbApi() if fetch_tmdb else None
+        sub_tmdb, sub_douban, sub_ty = self._active_mp_subscribed_sets()
         changed = False
         for item in items:
             if not isinstance(item, dict):
                 continue
             rd = str(item.get("release_date") or "").strip()[:10]
             tid_raw = str(item.get("tmdb_id") or "").strip()
-            if len(rd) < 10 and tid_raw.isdigit():
+            # 豆瓣列表缺月日时曾写过 YYYY-01-01 占位符；也视为需向 TMDB 获取真实上映日期
+            is_placeholder = len(rd) < 10 or rd.endswith("-01-01")
+            if is_placeholder and tid_raw.isdigit():
                 try:
                     row = db.get_movie_by_tmdb_id(int(tid_raw))
-                    if row and len(str(row.get("release_date") or "")) >= 10:
-                        rd = str(row["release_date"])[:10]
+                    if row:
+                        row_rd = str(row.get("release_date") or "").strip()[:10]
+                        if len(row_rd) == 10 and not row_rd.endswith("-01-01"):
+                            rd = row_rd
+                            is_placeholder = False
+                        if row.get("douban_id") and not item.get("douban_id"):
+                            item["douban_id"] = str(row["douban_id"])
+                            changed = True
                 except Exception:
                     pass
-            if len(rd) < 10 and tmdb_api and tid_raw.isdigit():
+            # 凌晨刷新或手动补全时，对缺失日期或未来待上映新片查 TMDB 更新最新档期
+            need_tmdb_refresh = is_placeholder or (bool(item.get("is_new_movie")) and rd > today.isoformat())
+            if need_tmdb_refresh and tmdb_api and tid_raw.isdigit():
                 try:
                     info = tmdb_api.get_info(mtype=MediaType.MOVIE, tmdbid=int(tid_raw))
-                    if isinstance(info, dict) and len(str(info.get("release_date") or "")) >= 10:
-                        rd = str(info["release_date"])[:10]
+                    if isinstance(info, dict):
+                        tmdb_rd = str(info.get("release_date") or "").strip()[:10]
+                        if len(tmdb_rd) == 10:
+                            rd = tmdb_rd
+                            is_placeholder = False
+                            if item.get("douban_id"):
+                                db.update_tmdb_mapping(
+                                    douban_id=str(item["douban_id"]),
+                                    tmdb_id=int(tid_raw),
+                                    release_date=tmdb_rd,
+                                )
                 except Exception:
                     pass
-            if rd and item.get("release_date") != rd:
-                item["release_date"] = rd
-                changed = True
-            age_days, age_text = self._format_release_age_cn(rd, today_date=today)
+            if len(rd) == 10 and not rd.endswith("-01-01"):
+                if item.get("release_date") != rd:
+                    item["release_date"] = rd
+                    changed = True
+                age_days, age_text = self._format_release_age_cn(rd, today_date=today)
+            else:
+                age_days, age_text = 99999, "未知"
             if item.get("release_age_text") != age_text:
                 item["release_age_text"] = age_text
                 changed = True
@@ -5193,6 +5336,7 @@ class SmartMoviePushTest(_PluginBase):
                     item["age_days"] = age_days
                     item["is_new_movie"] = new_flag
                     changed = True
+            item["subscribed"] = self._is_item_subscribed(item, sub_tmdb, sub_douban, sub_ty)
         return items, changed
 
     def _refresh_no_resource_release_ages(self, fetch_tmdb: bool = True) -> int:
@@ -5246,6 +5390,18 @@ class SmartMoviePushTest(_PluginBase):
                           if str(item.get("tmdb_id")) != str(media.tmdb_id)]
                 legacy.append(record)
                 self._save_no_resource(legacy)
+        if self._auto_subscribe_new_no_resource and is_new_movie and tmdb_id.isdigit():
+            try:
+                ok_sub, sub_msg = self._ensure_mp_movie_subscribe(
+                    tmdb_id=int(tmdb_id),
+                    title=str(media.title or media.title_year or ""),
+                    year=str(getattr(media, "release_date", "") or getattr(media, "year", "") or "")[:4],
+                    douban_id=str(getattr(media, "douban_id", "") or ""),
+                )
+                if ok_sub:
+                    self._append_plugin_log("联动 MP 订阅", f"{media.title_year}（新片暂无资源）→ {sub_msg}")
+            except Exception as err:
+                logger.debug(f"新片无资源自动转订阅跳过：{err}")
         return record
 
     def _clear_search_miss(self, tmdb_id: Any) -> None:
