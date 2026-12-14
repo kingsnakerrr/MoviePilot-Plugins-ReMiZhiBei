@@ -1659,10 +1659,10 @@ const noResourceHeaders = [
   { title: '影片', key: 'title' },
   { title: '上映时间', key: 'release_date', width: 112 },
   { title: '已上映', key: 'release_age_text', width: 108 },
-  { title: 'MP订阅', key: 'subscribed', width: 86 },
-  { title: '来源', key: 'source', width: 68 },
+  { title: 'MP订阅', key: 'subscribed', width: 96 },
+  { title: '来源', key: 'source', width: 76 },
   { title: '最近检查', key: 'last_resource_check', width: 112 },
-  { title: '操作', key: 'actions', sortable: false, width: 120 },
+  { title: '操作', key: 'actions', sortable: false, width: 124 },
 ];
 const historyHeaders = [
   { title: '影片', key: 'title' },
@@ -3967,6 +3967,7 @@ return (_ctx, _cache) => {
                                   }, 8, ["disabled"])
                                 ]),
                                 _createVNode(_component_VDataTable, {
+                                  class: "no-resource-table",
                                   modelValue: noResourceSelected.value,
                                   "onUpdate:modelValue": _cache[88] || (_cache[88] = $event => ((noResourceSelected).value = $event)),
                                   "show-select": "",
@@ -5758,6 +5759,6 @@ return (_ctx, _cache) => {
 }
 
 };
-const Page = /*#__PURE__*/_export_sfc(_sfc_main, [['__scopeId',"data-v-2ac99e3f"]]);
+const Page = /*#__PURE__*/_export_sfc(_sfc_main, [['__scopeId',"data-v-b58ebbc6"]]);
 
 export { Page as default };

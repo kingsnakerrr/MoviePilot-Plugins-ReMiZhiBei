@@ -1338,10 +1338,10 @@ const noResourceHeaders = [
   { title: '影片', key: 'title' },
   { title: '上映时间', key: 'release_date', width: 112 },
   { title: '已上映', key: 'release_age_text', width: 108 },
-  { title: 'MP订阅', key: 'subscribed', width: 86 },
-  { title: '来源', key: 'source', width: 68 },
+  { title: 'MP订阅', key: 'subscribed', width: 96 },
+  { title: '来源', key: 'source', width: 76 },
   { title: '最近检查', key: 'last_resource_check', width: 112 },
-  { title: '操作', key: 'actions', sortable: false, width: 120 },
+  { title: '操作', key: 'actions', sortable: false, width: 124 },
 ]
 const historyHeaders = [
   { title: '影片', key: 'title' },
@@ -1870,7 +1870,7 @@ onUnmounted(() => {
             <VBtn color="success" variant="tonal" :loading="Boolean(state.subscribe_job?.running)" @click="runAction('subscribe_new_no_resource', { keys: noResourceSelected })">{{ state.subscribe_job?.running ? `后台转订阅中 (${state.subscribe_job?.done || 0}/${state.subscribe_job?.total || 0})` : (noResourceSelected.length ? `选中转 MP 订阅（${noResourceSelected.length}）` : '一键新片转 MP 订阅') }}</VBtn>
             <VBtn color="error" variant="tonal" :disabled="!noResourceSelected.length" @click="runAction('remove_no_resource', { keys: noResourceSelected })">移除选中</VBtn>
           </div>
-          <VDataTable v-model="noResourceSelected" show-select :headers="noResourceHeaders" :items="visibleNoResourceItems" :search="noResourceSearch" :items-per-page="20" :items-per-page-options="pageSizes" item-value="key" density="compact" hover>
+          <VDataTable class="no-resource-table" v-model="noResourceSelected" show-select :headers="noResourceHeaders" :items="visibleNoResourceItems" :search="noResourceSearch" :items-per-page="20" :items-per-page-options="pageSizes" item-value="key" density="compact" hover>
             <template #item.release_date="{ item }">{{ item.release_date && !String(item.release_date).endsWith('-01-01') ? item.release_date : '未知' }}</template>
             <template #item.release_age_text="{ item }">
               <VChip size="x-small" variant="tonal" :color="isNewNoResource(item) ? 'info' : 'secondary'">{{ item.release_age_text || '未知' }}</VChip>
@@ -2393,4 +2393,6 @@ onUnmounted(() => {
   .mp-badge-score { right: 26px; top: 4px; padding: 0 5px; font-size: 10px; }
   .mp-emby-circle, .mp-select-circle { right: 4px; top: 4px; width: 18px; height: 18px; font-size: 10px; }
 }
+
+.no-resource-table :deep(th) { white-space: nowrap !important; }
 </style>
