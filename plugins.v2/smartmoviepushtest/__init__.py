@@ -103,7 +103,7 @@ class SmartMoviePushTest(_PluginBase):
     plugin_name = "智能下载电影资源_惹咪之北_测试"
     plugin_desc = "基于豆瓣榜单与全分类片库（免登录、防反爬），支持可拖动分组与评分/评价人数筛选，精准映射 TMDB/IMDb 后推送或自动下载。"
     plugin_icon = "Telegram_A.png"
-    plugin_version = "1.2.6"
+    plugin_version = "1.2.7"
     plugin_author = "kingsnakerrr"
     author_url = "https://github.com/kingsnakerrr"
     plugin_config_prefix = "smartmoviepushtest_"
@@ -5517,10 +5517,12 @@ class SmartMoviePushTest(_PluginBase):
                           if str(item.get("tmdb_id")) != str(media.tmdb_id)]
                 legacy.append(record)
                 self._save_no_resource(legacy)
-        if self._auto_subscribe_new_no_resource and is_new_movie and tmdb_id.isdigit():
+        _is_new_movie = bool(record.get("is_new_movie"))
+        _tmdb_id_str = str(getattr(media, "tmdb_id", "") or "").strip()
+        if self._auto_subscribe_new_no_resource and _is_new_movie and _tmdb_id_str.isdigit():
             try:
                 ok_sub, sub_msg = self._ensure_mp_movie_subscribe(
-                    tmdb_id=int(tmdb_id),
+                    tmdb_id=int(_tmdb_id_str),
                     title=str(media.title or media.title_year or ""),
                     year=str(getattr(media, "release_date", "") or getattr(media, "year", "") or "")[:4],
                     douban_id=str(getattr(media, "douban_id", "") or ""),
