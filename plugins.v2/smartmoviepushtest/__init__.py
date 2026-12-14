@@ -103,7 +103,7 @@ class SmartMoviePushTest(_PluginBase):
     plugin_name = "智能下载电影资源_惹咪之北_测试"
     plugin_desc = "基于豆瓣榜单与全分类片库（免登录、防反爬），支持可拖动分组与评分/评价人数筛选，精准映射 TMDB/IMDb 后推送或自动下载。"
     plugin_icon = "Telegram_A.png"
-    plugin_version = "1.2.4"
+    plugin_version = "1.2.5"
     plugin_author = "kingsnakerrr"
     author_url = "https://github.com/kingsnakerrr"
     plugin_config_prefix = "smartmoviepushtest_"
@@ -2702,7 +2702,7 @@ class SmartMoviePushTest(_PluginBase):
         suppressed = self._load_suppressed()
         cache = self.get_data(self._scan_cache_key)
         queue = self._load_download_queue()
-        no_resource = self._load_no_resource()
+        no_resource, _ = self._enrich_no_resource_items(self._load_no_resource(), fetch_tmdb=False)
         history = self._load_download_history()
         active_count, active_items = self._active_download_snapshot()
         active_breakdown = self._active_download_breakdown()
@@ -5186,6 +5186,30 @@ class SmartMoviePushTest(_PluginBase):
                     title_years.add((nm, yr))
         except Exception as err:
             logger.debug(f"读取 MP 订阅列表跳过：{err}")
+        if not tmdb_ids and not douban_ids and not title_years:
+            try:
+                import sqlite3
+                db_path = Path(settings.CONFIG_PATH) / "user.db"
+                if db_path.exists():
+                    conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True, timeout=3.0)
+                    try:
+                        cur = conn.execute("SELECT name, year, media_source, media_id FROM subscribe")
+                        for name, year, raw_src, raw_mid in cur.fetchall():
+                            s_src = str(raw_src or "").strip().lower()
+                            mid = str(raw_mid or "").strip()
+                            if mid:
+                                if "tmdb" in s_src or "themoviedb" in s_src:
+                                    tmdb_ids.add(mid)
+                                elif s_src == "douban":
+                                    douban_ids.add(mid)
+                            nm = _normalize_douban_title(str(name or ""))
+                            yr = str(year or "")[:4]
+                            if nm and yr.isdigit():
+                                title_years.add((nm, yr))
+                    finally:
+                        conn.close()
+            except Exception as err:
+                logger.debug(f"回退读取 user.db subscribe 表跳过：{err}")
         return tmdb_ids, douban_ids, title_years
 
     def _is_item_subscribed(self, item: dict, sub_tmdb: set, sub_douban: set, sub_ty: set) -> bool:
