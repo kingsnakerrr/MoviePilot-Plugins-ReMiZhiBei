@@ -103,7 +103,7 @@ class SmartMoviePushTest(_PluginBase):
     plugin_name = "智能下载电影资源_惹咪之北_测试"
     plugin_desc = "基于豆瓣榜单与全分类片库（免登录、防反爬），支持可拖动分组与评分/评价人数筛选，精准映射 TMDB/IMDb 后推送或自动下载。"
     plugin_icon = "Telegram_A.png"
-    plugin_version = "1.2.7"
+    plugin_version = "1.2.8"
     plugin_author = "kingsnakerrr"
     author_url = "https://github.com/kingsnakerrr"
     plugin_config_prefix = "smartmoviepushtest_"
@@ -8179,6 +8179,7 @@ class SmartMoviePushTest(_PluginBase):
             site_unavailable = False
 
             self._round_pt_budget = None if (month_task or test_mode) else {"used": 0, "limit": int(self._max_searches)}
+            sub_tmdb_ids, sub_douban_ids, sub_title_years = self._active_mp_subscribed_sets()
 
             def try_bucket(items: List[MediaInfo], wanted: int) -> int:
                 nonlocal site_unavailable, scan_time_exhausted, stream_sent, stream_submitted
@@ -8230,6 +8231,19 @@ class SmartMoviePushTest(_PluginBase):
                         continue
                     if tmdb_id in queued_ids:
                         trace("下载跳过", f"{media.title_year}：已在等候下载队列中")
+                        continue
+                    if self._is_item_subscribed(
+                        {
+                            "tmdb_id": tmdb_id,
+                            "douban_id": str(getattr(media, "douban_id", "") or ""),
+                            "title": str(getattr(media, "title", "") or getattr(media, "title_year", "") or ""),
+                            "year": str(getattr(media, "year", "") or getattr(media, "release_date", "") or "")[:4],
+                        },
+                        sub_tmdb_ids,
+                        sub_douban_ids,
+                        sub_title_years,
+                    ):
+                        trace("订阅跳过", f"{media.title_year}：已在 MoviePilot 订阅列表中，跳过搜索（不消耗 PT 额度）")
                         continue
                     if tmdb_id in pushed_ids:
                         stats["pushed"] += 1
