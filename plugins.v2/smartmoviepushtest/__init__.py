@@ -103,7 +103,7 @@ class SmartMoviePushTest(_PluginBase):
     plugin_name = "智能下载电影资源_惹咪之北_测试"
     plugin_desc = "基于豆瓣榜单与全分类片库（免登录、防反爬），支持可拖动分组与评分/评价人数筛选，精准映射 TMDB/IMDb 后推送或自动下载。"
     plugin_icon = "Telegram_A.png"
-    plugin_version = "1.2.2"
+    plugin_version = "1.2.3"
     plugin_author = "kingsnakerrr"
     author_url = "https://github.com/kingsnakerrr"
     plugin_config_prefix = "smartmoviepushtest_"
@@ -117,6 +117,11 @@ class SmartMoviePushTest(_PluginBase):
     _catalog_db_instance: Optional[DoubanCatalogDB] = None
     _active_search_probe: Optional[Dict[str, Any]] = None
     _catalog_sync_lock = threading.Lock()
+    _subscribe_job_lock = threading.Lock()
+    _subscribe_job_state: Dict[str, Any] = {
+        "running": False, "total": 0, "done": 0, "added": 0, "existed": 0,
+        "failed": 0, "message": "", "started_at": "", "finished_at": "",
+    }
     _catalog_cancel_event = threading.Event()
     _catalog_sync_state: Dict[str, Any] = {
         "running": False, "phase": "", "current_year": 0, "done_years": 0, "total_years": 0,
@@ -2755,6 +2760,7 @@ class SmartMoviePushTest(_PluginBase):
             "active_search": dict(self._active_search_probe) if self._active_search_probe else None,
             "no_resource": list(reversed(no_resource)),
             "resource_recheck": self.get_data(self._resource_recheck_key) or {},
+            "subscribe_job": dict(self._subscribe_job_state),
             "history": list(reversed(history)),
             "logs": list(reversed(self._load_plugin_logs())),
             "run_status": self._display_run_status(self.get_data(self._run_status_key) or {}),
@@ -5234,44 +5240,140 @@ class SmartMoviePushTest(_PluginBase):
             return False, f"订阅异常：{type(err).__name__}"
 
     def _api_subscribe_new_no_resource(self, payload: dict) -> dict:
-        """一键将选中或全部未订阅的新电影无资源转入 MoviePilot 原生订阅。"""
-        keys = payload.get("keys")
-        selected = {str(k) for k in keys} if isinstance(keys, list) and keys else None
-        items, _ = self._enrich_no_resource_items(self._load_no_resource(), fetch_tmdb=False)
-        targets = []
-        for it in items:
-            if selected is not None:
-                if str(it.get("key") or "") in selected:
-                    targets.append(it)
-            else:
-                if it.get("is_new_movie") and not it.get("subscribed"):
-                    targets.append(it)
-        if not targets:
-            return {"success": True, "message": "当前没有需要新增 MP 订阅的新片（可能均已订阅）"}
+        """异步后台将选中或全部未订阅的新电影无资源转入 MoviePilot 原生订阅（不阻塞界面，失败自动重试 1 次）。"""
+        if not self._subscribe_job_lock.acquire(blocking=False):
+            st = dict(self._subscribe_job_state)
+            return {
+                "success": False,
+                "message": f"后台转 MP 订阅正在运行中（已处理 {st.get('done', 0)}/{st.get('total', 0)} 部），请稍候",
+            }
+        try:
+            keys = payload.get("keys")
+            selected = {str(k) for k in keys} if isinstance(keys, list) and keys else None
+            items, _ = self._enrich_no_resource_items(self._load_no_resource(), fetch_tmdb=False)
+            targets = []
+            for it in items:
+                if selected is not None:
+                    if str(it.get("key") or "") in selected:
+                        targets.append(dict(it))
+                else:
+                    if it.get("is_new_movie") and not it.get("subscribed"):
+                        targets.append(dict(it))
+            if not targets:
+                self._subscribe_job_lock.release()
+                return {"success": True, "message": "当前没有需要新增 MP 订阅的新片（可能均已订阅）"}
+            self._subscribe_job_state = {
+                "running": True,
+                "total": len(targets),
+                "done": 0,
+                "added": 0,
+                "existed": 0,
+                "failed": 0,
+                "message": f"后台正在转入 MP 订阅（0/{len(targets)} 部）…",
+                "started_at": datetime.now().isoformat(timespec="seconds"),
+                "finished_at": "",
+            }
+            threading.Thread(
+                target=self._subscribe_no_resource_worker,
+                args=(targets,),
+                daemon=True,
+                name="SmartMoviePushTestSubscribeWorker",
+            ).start()
+            return {
+                "success": True,
+                "message": f"已启动后台转 MP 订阅（共 {len(targets)} 部），界面可正常操作",
+            }
+        except Exception:
+            self._subscribe_job_lock.release()
+            raise
+
+    def _subscribe_no_resource_worker(self, targets: List[dict]) -> None:
+        """后台逐部转 MP 订阅：每部失败自动重试第 2 次，仍失败则记录原因并继续下一部直到跑完。"""
         added, existed, failed = 0, 0, 0
-        for it in targets:
-            tid_raw = str(it.get("tmdb_id") or "").strip()
-            if not tid_raw.isdigit():
-                failed += 1
-                continue
-            ok, msg = self._ensure_mp_movie_subscribe(
-                tmdb_id=int(tid_raw),
-                title=str(it.get("title") or ""),
-                year=str(it.get("release_date") or it.get("year") or "")[:4],
-                douban_id=str(it.get("douban_id") or ""),
-            )
-            if ok:
-                added += 1
-            elif "已在 MP 订阅" in msg or "已存在" in msg:
-                existed += 1
-            else:
-                failed += 1
-        if added:
-            self._append_plugin_log("联动 MP 订阅", f"手动批量转入 MP 原生订阅：新增 {added} 部，已订阅跳过 {existed} 部")
-        return {
-            "success": True,
-            "message": f"转 MP 订阅完成：新增 {added} 部，已订阅跳过 {existed} 部" + (f"，失败 {failed} 部" if failed else ""),
-        }
+        total = len(targets)
+        fail_reasons: Dict[str, str] = {}
+        ok_keys: set = set()
+        try:
+            for idx, it in enumerate(targets, 1):
+                key = str(it.get("key") or "")
+                title = str(it.get("title") or "")
+                tid_raw = str(it.get("tmdb_id") or "").strip()
+                yr = str(it.get("release_date") or it.get("year") or "")[:4]
+                did = str(it.get("douban_id") or "")
+                self._subscribe_job_state.update({
+                    "done": idx - 1,
+                    "added": added,
+                    "existed": existed,
+                    "failed": failed,
+                    "message": f"正在转订阅 [{idx}/{total}]：{title}…",
+                })
+                if not tid_raw.isdigit():
+                    failed += 1
+                    fail_reasons[key] = "缺少 TMDB ID，找不到影片"
+                    continue
+                ok, msg = False, ""
+                for attempt in range(2):
+                    ok, msg = self._ensure_mp_movie_subscribe(
+                        tmdb_id=int(tid_raw),
+                        title=title,
+                        year=yr,
+                        douban_id=did,
+                    )
+                    if ok or "已在 MP 订阅" in msg or "已存在" in msg:
+                        break
+                    if attempt == 0:
+                        self._subscribe_job_state["message"] = f"第 1 次失败，重试第 2 次 [{idx}/{total}]：{title}…"
+                        time.sleep(1.5)
+                if ok:
+                    added += 1
+                    ok_keys.add(key)
+                elif "已在 MP 订阅" in msg or "已存在" in msg:
+                    existed += 1
+                    ok_keys.add(key)
+                else:
+                    failed += 1
+                    short_err = str(msg or "找不到影片或识别失败").strip()[:40]
+                    fail_reasons[key] = short_err
+                    self._append_plugin_log("联动 MP 订阅", f"{title} 连续 2 次订阅失败，已跳过：{short_err}", "warning")
+
+            # 将失败原因 / 清除已成功条目的旧错误写回 no_resource_movies
+            with self._queue_lock:
+                legacy = self.get_data(self._no_resource_key) or []
+                if isinstance(legacy, list):
+                    changed = False
+                    for row in legacy:
+                        if not isinstance(row, dict):
+                            continue
+                        rk = str(row.get("key") or "")
+                        if rk in fail_reasons:
+                            row["subscribe_error"] = fail_reasons[rk]
+                            changed = True
+                        elif rk in ok_keys and row.get("subscribe_error"):
+                            row.pop("subscribe_error", None)
+                            changed = True
+                    if changed:
+                        self._save_no_resource(legacy)
+
+            summary_msg = f"后台转 MP 订阅完成：新增 {added} 部，已订阅跳过 {existed} 部" + (f"，失败 {failed} 部" if failed else "")
+            self._subscribe_job_state.update({
+                "running": False,
+                "done": total,
+                "added": added,
+                "existed": existed,
+                "failed": failed,
+                "message": summary_msg,
+                "finished_at": datetime.now().isoformat(timespec="seconds"),
+            })
+            self._append_plugin_log("联动 MP 订阅", summary_msg)
+        except Exception as err:
+            logger.error(f"后台转 MP 订阅异常：{err}")
+            self._subscribe_job_state.update({
+                "running": False,
+                "message": f"后台转订阅异常中断：{err}",
+                "finished_at": datetime.now().isoformat(timespec="seconds"),
+            })
+        finally:
+            self._subscribe_job_lock.release()
 
     def _enrich_no_resource_items(self, items: List[dict], fetch_tmdb: bool = False) -> Tuple[List[dict], bool]:
         """为无资源列表补全 TMDB 精确上映时间、已上映时长（月/天）与 MP 实时订阅状态。"""

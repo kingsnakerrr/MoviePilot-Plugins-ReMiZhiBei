@@ -3908,6 +3908,20 @@ return (_ctx, _cache) => {
                                       _: 1
                                     }, 8, ["type"]))
                                   : _createCommentVNode("", true),
+                                (state.value.subscribe_job?.running || state.value.subscribe_job?.message)
+                                  ? (_openBlock(), _createBlock(_component_VAlert, {
+                                      key: 1,
+                                      type: state.value.subscribe_job?.running ? 'info' : (state.value.subscribe_job?.failed ? 'warning' : 'success'),
+                                      variant: "tonal",
+                                      density: "compact",
+                                      class: "mb-3"
+                                    }, {
+                                      default: _withCtx(() => [
+                                        _createTextVNode(_toDisplayString(state.value.subscribe_job?.message) + "（进度 " + _toDisplayString(state.value.subscribe_job?.done || 0) + "/" + _toDisplayString(state.value.subscribe_job?.total || 0) + "，新增 " + _toDisplayString(state.value.subscribe_job?.added || 0) + "，跳过 " + _toDisplayString(state.value.subscribe_job?.existed || 0) + "，失败 " + _toDisplayString(state.value.subscribe_job?.failed || 0) + "）", 1)
+                                      ]),
+                                      _: 1
+                                    }, 8, ["type"]))
+                                  : _createCommentVNode("", true),
                                 _createElementVNode("div", _hoisted_110, [
                                   _createVNode(_component_VTextField, {
                                     modelValue: noResourceSearch.value,
@@ -3932,11 +3946,11 @@ return (_ctx, _cache) => {
                                   _createVNode(_component_VBtn, {
                                     color: "success",
                                     variant: "tonal",
-                                    loading: loading.value,
+                                    loading: Boolean(state.value.subscribe_job?.running),
                                     onClick: _cache[86] || (_cache[86] = $event => (runAction('subscribe_new_no_resource', { keys: noResourceSelected.value })))
                                   }, {
                                     default: _withCtx(() => [
-                                      _createTextVNode(_toDisplayString(noResourceSelected.value.length ? `选中转 MP 订阅（${noResourceSelected.value.length}）` : '一键新片转 MP 订阅'), 1)
+                                      _createTextVNode(_toDisplayString(state.value.subscribe_job?.running ? `后台转订阅中 (${state.value.subscribe_job?.done || 0}/${state.value.subscribe_job?.total || 0})` : (noResourceSelected.value.length ? `选中转 MP 订阅（${noResourceSelected.value.length}）` : '一键新片转 MP 订阅')), 1)
                                     ]),
                                     _: 1
                                   }, 8, ["loading"]),
@@ -3993,17 +4007,30 @@ return (_ctx, _cache) => {
                                           ]))]),
                                           _: 1
                                         }))
-                                      : (_openBlock(), _createBlock(_component_VChip, {
-                                          key: 1,
-                                          size: "x-small",
-                                          variant: "tonal",
-                                          color: "secondary"
-                                        }, {
-                                          default: _withCtx(() => [...(_cache[234] || (_cache[234] = [
-                                            _createTextVNode("未订阅", -1)
-                                          ]))]),
-                                          _: 1
-                                        }))
+                                      : (item.subscribe_error)
+                                        ? (_openBlock(), _createBlock(_component_VChip, {
+                                            key: 1,
+                                            size: "x-small",
+                                            variant: "tonal",
+                                            color: "error",
+                                            title: item.subscribe_error
+                                          }, {
+                                            default: _withCtx(() => [
+                                              _createTextVNode(_toDisplayString(item.subscribe_error.slice(0, 8)), 1)
+                                            ]),
+                                            _: 2
+                                          }, 1032, ["title"]))
+                                        : (_openBlock(), _createBlock(_component_VChip, {
+                                            key: 2,
+                                            size: "x-small",
+                                            variant: "tonal",
+                                            color: "secondary"
+                                          }, {
+                                            default: _withCtx(() => [...(_cache[234] || (_cache[234] = [
+                                              _createTextVNode("未订阅", -1)
+                                            ]))]),
+                                            _: 1
+                                          }))
                                   ]),
                                   "item.source": _withCtx(({ item }) => [
                                     _createTextVNode(_toDisplayString(item.source === 'annual' ? '年度' : (isNewNoResource(item) ? '新片' : '老片')), 1)
@@ -5731,6 +5758,6 @@ return (_ctx, _cache) => {
 }
 
 };
-const Page = /*#__PURE__*/_export_sfc(_sfc_main, [['__scopeId',"data-v-70312df2"]]);
+const Page = /*#__PURE__*/_export_sfc(_sfc_main, [['__scopeId',"data-v-2ac99e3f"]]);
 
 export { Page as default };

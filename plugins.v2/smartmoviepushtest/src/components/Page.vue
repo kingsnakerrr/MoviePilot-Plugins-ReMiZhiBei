@@ -1863,10 +1863,11 @@ onUnmounted(() => {
         <VCardText>
           <VAlert type="info" variant="tonal" density="compact" class="mb-3">首次未搜到符合规则的资源即自动移入此处并永久跳过，不再自动重搜浪费额度。6 个月内上映的归入「新电影无资源」，6 个月前的归入「老电影无资源」；点击右侧「发送下载」可立即重查并直接提交下载。</VAlert>
           <VAlert v-if="state.resource_recheck?.running || state.resource_recheck?.message" :type="state.resource_recheck?.running ? 'info' : 'success'" variant="tonal" density="compact" class="mb-3">{{ state.resource_recheck?.message }}（已查 {{ state.resource_recheck?.done || 0 }}/{{ state.resource_recheck?.total || 0 }}，找到 {{ state.resource_recheck?.found || 0 }}）</VAlert>
+          <VAlert v-if="state.subscribe_job?.running || state.subscribe_job?.message" :type="state.subscribe_job?.running ? 'info' : (state.subscribe_job?.failed ? 'warning' : 'success')" variant="tonal" density="compact" class="mb-3">{{ state.subscribe_job?.message }}（进度 {{ state.subscribe_job?.done || 0 }}/{{ state.subscribe_job?.total || 0 }}，新增 {{ state.subscribe_job?.added || 0 }}，跳过 {{ state.subscribe_job?.existed || 0 }}，失败 {{ state.subscribe_job?.failed || 0 }}）</VAlert>
           <div class="d-flex flex-wrap ga-2 mb-3">
             <VTextField v-model="noResourceSearch" label="搜索影片" prepend-inner-icon="mdi-magnify" clearable hide-details style="min-width: 220px" />
             <VBtn color="primary" variant="tonal" :disabled="!noResourceSelected.length || state.resource_recheck?.running" @click="runAction('recheck_no_resource', { keys: noResourceSelected })">批量发送下载（{{ noResourceSelected.length }}）</VBtn>
-            <VBtn color="success" variant="tonal" :loading="loading" @click="runAction('subscribe_new_no_resource', { keys: noResourceSelected })">{{ noResourceSelected.length ? `选中转 MP 订阅（${noResourceSelected.length}）` : '一键新片转 MP 订阅' }}</VBtn>
+            <VBtn color="success" variant="tonal" :loading="Boolean(state.subscribe_job?.running)" @click="runAction('subscribe_new_no_resource', { keys: noResourceSelected })">{{ state.subscribe_job?.running ? `后台转订阅中 (${state.subscribe_job?.done || 0}/${state.subscribe_job?.total || 0})` : (noResourceSelected.length ? `选中转 MP 订阅（${noResourceSelected.length}）` : '一键新片转 MP 订阅') }}</VBtn>
             <VBtn color="error" variant="tonal" :disabled="!noResourceSelected.length" @click="runAction('remove_no_resource', { keys: noResourceSelected })">移除选中</VBtn>
           </div>
           <VDataTable v-model="noResourceSelected" show-select :headers="noResourceHeaders" :items="visibleNoResourceItems" :search="noResourceSearch" :items-per-page="20" :items-per-page-options="pageSizes" item-value="key" density="compact" hover>
@@ -1876,6 +1877,7 @@ onUnmounted(() => {
             </template>
             <template #item.subscribed="{ item }">
               <VChip v-if="item.subscribed" size="x-small" variant="flat" color="success">已订阅</VChip>
+              <VChip v-else-if="item.subscribe_error" size="x-small" variant="tonal" color="error" :title="item.subscribe_error">{{ item.subscribe_error.slice(0, 8) }}</VChip>
               <VChip v-else size="x-small" variant="tonal" color="secondary">未订阅</VChip>
             </template>
             <template #item.source="{ item }">{{ item.source === 'annual' ? '年度' : (isNewNoResource(item) ? '新片' : '老片') }}</template>
