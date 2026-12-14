@@ -103,7 +103,7 @@ class SmartMoviePushTest(_PluginBase):
     plugin_name = "智能下载电影资源_惹咪之北_测试"
     plugin_desc = "基于豆瓣榜单与全分类片库（免登录、防反爬），支持可拖动分组与评分/评价人数筛选，精准映射 TMDB/IMDb 后推送或自动下载。"
     plugin_icon = "Telegram_A.png"
-    plugin_version = "1.2.8"
+    plugin_version = "1.2.9"
     plugin_author = "kingsnakerrr"
     author_url = "https://github.com/kingsnakerrr"
     plugin_config_prefix = "smartmoviepushtest_"
@@ -4237,8 +4237,8 @@ class SmartMoviePushTest(_PluginBase):
                 if keyword_index is not None and keywords:
                     keywords = [keywords[keyword_index % len(keywords)]]
                 else:
-                    # 优先使用 IMDb ID 精确检索（1 次命中全部译名版本），仅当 IMDb 查空时才回退 1 个片名。
-                    keywords = keywords[:2]
+                    # 仅搜 1 次（有 IMDb ID 直接按 IMDb 精确检索，无 IMDb ID 才用片名），不再做无意义的二次片名补搜，确保每部电影最多消耗 1 次站点额度。
+                    keywords = keywords[:1]
                 for site in mteam:
                     for keyword in keywords:
                         budget = getattr(self, "_round_pt_budget", None)
