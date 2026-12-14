@@ -55,6 +55,7 @@ const queueSearch = ref('')
 const queueFilter = ref('pending')
 const noResourceSearch = ref('')
 const noResourceAgeTab = ref('all')
+const noResourceSubFilter = ref('all')
 const noResourceSelected = ref([])
 const historySearch = ref('')
 const historyPeriod = ref('all')
@@ -205,7 +206,14 @@ const logSearch = ref('')
 const logSource = ref('random')
 const logsRefreshing = ref(false)
 const logsRefreshedAt = ref('')
-const pageSizes = [20, 50, 100]
+const pageSizes = [
+  { value: 100, title: '100' },
+  { value: 200, title: '200' },
+  { value: 500, title: '500' },
+  { value: 1000, title: '1000' },
+  { value: -1, title: '全部' },
+]
+const tableItemsPerPage = ref(100)
 const annualLogCategories = new Set(['年度下载', '年度筛选'])
 function isAnnualLog(item) { return annualLogCategories.has(item.category) }
 const randomLogs = computed(() => (state.value.logs || []).filter(item => !isAnnualLog(item)))
@@ -282,6 +290,7 @@ function openQueue(source = 'all') {
 function openNoResource(source = 'all', ageTab = 'all') {
   dialogSource.value = source
   noResourceAgeTab.value = ageTab
+  noResourceSubFilter.value = 'all'
   noResourceSearch.value = ''
   noResourceSelected.value = []
   dialog.value = 'no_resource'
@@ -1325,7 +1334,14 @@ const nonAnnualOldNoResourceItems = computed(() => nonAnnualNoResourceItems.valu
 const baseNoResourceItems = computed(() => dialogSource.value === 'annual' ? annualNoResourceItems.value : dialogSource.value === 'non_annual' ? nonAnnualNoResourceItems.value : (state.value.no_resource || []))
 const newNoResourceItems = computed(() => baseNoResourceItems.value.filter(isNewNoResource))
 const oldNoResourceItems = computed(() => baseNoResourceItems.value.filter(item => !isNewNoResource(item)))
-const visibleNoResourceItems = computed(() => noResourceAgeTab.value === 'new' ? newNoResourceItems.value : noResourceAgeTab.value === 'old' ? oldNoResourceItems.value : baseNoResourceItems.value)
+const ageFilteredNoResourceItems = computed(() => noResourceAgeTab.value === 'new' ? newNoResourceItems.value : noResourceAgeTab.value === 'old' ? oldNoResourceItems.value : baseNoResourceItems.value)
+const subscribedNoResourceCount = computed(() => ageFilteredNoResourceItems.value.filter(item => Boolean(item.subscribed)).length)
+const unsubscribedNoResourceCount = computed(() => ageFilteredNoResourceItems.value.filter(item => !item.subscribed).length)
+const visibleNoResourceItems = computed(() => {
+  if (noResourceSubFilter.value === 'subscribed') return ageFilteredNoResourceItems.value.filter(item => Boolean(item.subscribed))
+  if (noResourceSubFilter.value === 'unsubscribed') return ageFilteredNoResourceItems.value.filter(item => !item.subscribed)
+  return ageFilteredNoResourceItems.value
+})
 const diskGuard = computed(() => state.value.disk_guard || {})
 const queueHeaders = [
   { title: '影片', key: 'title' },
@@ -1811,7 +1827,7 @@ onUnmounted(() => {
         <VDialogCloseBtn @click="dialog = ''" />
         <VCardText>
           <VAlert v-if="!visibleActiveItems.length" type="info" variant="tonal" class="mb-3">当前没有此类正在下载的任务，或下载器暂未返回详情。</VAlert>
-          <VDataTable v-else :headers="activeHeaders" :items="visibleActiveItems" :items-per-page="20" :items-per-page-options="pageSizes" items-per-page-text="每页条数" density="compact" hover>
+          <VDataTable v-else :headers="activeHeaders" :items="visibleActiveItems" v-model:items-per-page="tableItemsPerPage" :items-per-page-options="pageSizes" items-per-page-text="每页条数" density="compact" hover>
             <template #item.progress="{ item }"><div class="d-flex align-center ga-2"><VProgressLinear :model-value="item.progress" color="info" height="8" rounded /><span class="text-caption text-no-wrap">{{ item.progress }}%</span></div></template>
           </VDataTable>
           <div class="text-caption text-medium-emphasis mt-3">每 5 秒自动刷新。</div>
@@ -1832,7 +1848,7 @@ onUnmounted(() => {
             🔍 当前正在站点 [{{ state.active_search.sites }}] 搜索 TMDB {{ state.active_search.tmdb_id }} 的可用资源…
           </VAlert>
           <div class="d-flex ga-2 mb-3"><VTextField v-model="queueSearch" label="搜索影片" prepend-inner-icon="mdi-magnify" clearable hide-details /><VBtn color="error" variant="tonal" @click="runAction('clear_queue', { source: dialogSource })">{{ dialogSource === 'annual' ? '清空年度候选' : dialogSource === 'non_annual' ? '清空随机/其他等候' : '批量清空' }}</VBtn></div>
-          <VDataTable :headers="queueHeaders" :items="visibleQueueItems" :search="queueSearch" :items-per-page="20" :items-per-page-options="pageSizes" item-value="key" density="compact" hover>
+          <VDataTable :headers="queueHeaders" :items="visibleQueueItems" :search="queueSearch" v-model:items-per-page="tableItemsPerPage" :items-per-page-options="pageSizes" item-value="key" density="compact" hover>
             <template #item.progress_status="{ item }">
               <VChip v-if="state.active_search && String(state.active_search.tmdb_id) === String(item.douban_id)" size="small" color="info" variant="flat">
                 🔍 正在搜索 {{ state.active_search.sites }}…
@@ -1858,6 +1874,11 @@ onUnmounted(() => {
             <VBtn size="small" :variant="noResourceAgeTab === 'old' ? 'flat' : 'tonal'" :color="noResourceAgeTab === 'old' ? 'warning' : 'secondary'" @click="noResourceAgeTab = 'old'">老电影无资源 ({{ oldNoResourceItems.length }})</VBtn>
             <VBtn size="small" :variant="noResourceAgeTab === 'all' ? 'flat' : 'tonal'" :color="noResourceAgeTab === 'all' ? 'primary' : 'secondary'" @click="noResourceAgeTab = 'all'">全部 ({{ baseNoResourceItems.length }})</VBtn>
           </div>
+          <div class="d-flex align-center ga-1 ms-2">
+            <VBtn size="small" :variant="noResourceSubFilter === 'all' ? 'flat' : 'tonal'" :color="noResourceSubFilter === 'all' ? 'primary' : 'secondary'" @click="noResourceSubFilter = 'all'">显示全部 ({{ ageFilteredNoResourceItems.length }})</VBtn>
+            <VBtn size="small" :variant="noResourceSubFilter === 'subscribed' ? 'flat' : 'tonal'" :color="noResourceSubFilter === 'subscribed' ? 'success' : 'secondary'" @click="noResourceSubFilter = 'subscribed'">已订阅 ({{ subscribedNoResourceCount }})</VBtn>
+            <VBtn size="small" :variant="noResourceSubFilter === 'unsubscribed' ? 'flat' : 'tonal'" :color="noResourceSubFilter === 'unsubscribed' ? 'warning' : 'secondary'" @click="noResourceSubFilter = 'unsubscribed'">未订阅 ({{ unsubscribedNoResourceCount }})</VBtn>
+          </div>
         </VCardTitle>
         <VDialogCloseBtn @click="dialog = ''" />
         <VCardText>
@@ -1870,7 +1891,7 @@ onUnmounted(() => {
             <VBtn color="success" variant="tonal" :loading="Boolean(state.subscribe_job?.running)" @click="runAction('subscribe_new_no_resource', { keys: noResourceSelected })">{{ state.subscribe_job?.running ? `后台转订阅中 (${state.subscribe_job?.done || 0}/${state.subscribe_job?.total || 0})` : (noResourceSelected.length ? `选中转 MP 订阅（${noResourceSelected.length}）` : '一键新片转 MP 订阅') }}</VBtn>
             <VBtn color="error" variant="tonal" :disabled="!noResourceSelected.length" @click="runAction('remove_no_resource', { keys: noResourceSelected })">移除选中</VBtn>
           </div>
-          <VDataTable class="no-resource-table" v-model="noResourceSelected" show-select :headers="noResourceHeaders" :items="visibleNoResourceItems" :search="noResourceSearch" :items-per-page="20" :items-per-page-options="pageSizes" item-value="key" density="compact" hover>
+          <VDataTable class="no-resource-table" v-model="noResourceSelected" show-select :headers="noResourceHeaders" :items="visibleNoResourceItems" :search="noResourceSearch" v-model:items-per-page="tableItemsPerPage" :items-per-page-options="pageSizes" item-value="key" density="compact" hover>
             <template #item.release_date="{ item }">{{ item.release_date && !String(item.release_date).endsWith('-01-01') ? item.release_date : '未知' }}</template>
             <template #item.release_age_text="{ item }">
               <VChip size="x-small" variant="tonal" :color="isNewNoResource(item) ? 'info' : 'secondary'">{{ item.release_age_text || '未知' }}</VChip>
@@ -1996,7 +2017,7 @@ onUnmounted(() => {
         <VDialogCloseBtn @click="dialog = ''" />
         <VCardText>
           <div class="d-flex ga-2 mb-3"><VTextField v-model="suppressedSearch" label="搜索影片" prepend-inner-icon="mdi-magnify" clearable hide-details /><VBtn color="error" variant="tonal" @click="runAction('clear_suppressed')">批量取消</VBtn></div>
-          <VDataTable :headers="suppressedHeaders" :items="sortedSuppressed" :search="suppressedSearch" :items-per-page="20" :items-per-page-options="pageSizes" item-value="tmdb_id" density="compact" hover>
+          <VDataTable :headers="suppressedHeaders" :items="sortedSuppressed" :search="suppressedSearch" v-model:items-per-page="tableItemsPerPage" :items-per-page-options="pageSizes" item-value="tmdb_id" density="compact" hover>
             <template #item.actions="{ item }"><VBtn size="small" color="warning" variant="tonal" @click="runAction('remove_suppressed', { tmdb_id: item.tmdb_id || item.douban_id })">取消排除</VBtn></template>
           </VDataTable>
         </VCardText>
@@ -2005,7 +2026,7 @@ onUnmounted(() => {
         <VDialogCloseBtn @click="dialog = ''" />
         <VCardText>
           <VAlert type="info" variant="tonal" class="mb-3">这里的种子没有删除；空间清理到恢复线后，在硬盘保护卡片点击“恢复添加/下载”。</VAlert>
-          <VDataTable :headers="diskHeaders" :items="diskGuard.waiting || []" :items-per-page="20" :items-per-page-options="pageSizes" density="compact" hover />
+          <VDataTable :headers="diskHeaders" :items="diskGuard.waiting || []" v-model:items-per-page="tableItemsPerPage" :items-per-page-options="pageSizes" density="compact" hover />
         </VCardText>
       </VCard>
       <VCard v-else-if="dialog === 'logs'" :title="logSource === 'annual' ? '年度下载日志' : '随机下载与插件日志'">
@@ -2017,7 +2038,7 @@ onUnmounted(() => {
             <VBtn color="error" variant="tonal" @click="runAction('clear_logs', { source: logSource })">清空当前日志</VBtn>
           </div>
           <div class="text-caption text-medium-emphasis mb-2">共 {{ visibleLogs.length }} 条，包含定时任务及运行过程；每 5 秒自动刷新。{{ logsRefreshedAt ? `最近刷新：${logsRefreshedAt}。` : '' }}</div>
-          <VDataTable :headers="logHeaders" :items="visibleLogs" :search="logSearch" :items-per-page="20" :items-per-page-options="pageSizes" density="compact" hover>
+          <VDataTable :headers="logHeaders" :items="visibleLogs" :search="logSearch" v-model:items-per-page="tableItemsPerPage" :items-per-page-options="pageSizes" density="compact" hover>
             <template #item.created_at="{ item }"><span class="text-no-wrap">{{ formatLogTime(item.created_at) }}</span></template>
           </VDataTable>
         </VCardText>
