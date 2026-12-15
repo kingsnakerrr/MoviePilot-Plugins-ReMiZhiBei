@@ -3,7 +3,9 @@
 from pathlib import PurePath
 import re
 
-VIDEO_SUFFIXES = {".mkv", ".mp4", ".m4v", ".avi", ".mov", ".wmv", ".ts", ".m2ts", ".mpg", ".mpeg", ".iso"}
+VIDEO_SUFFIXES = {".mkv", ".mp4", ".m4v", ".avi", ".mov", ".wmv", ".ts", ".m2ts", ".mpg", ".mpeg"}
+DISC_SUFFIXES = {".iso", ".img", ".mdf", ".nrg"}
+_DISC_DIR_RE = re.compile(r"(?i)(?:^|/)(?:bdmv|certificate|video_ts|audio_ts)(?:/|$)")
 
 _EXTRA_RE = re.compile(
     r"(?i)(^|[._ /\\-])("
@@ -37,6 +39,13 @@ def validate_movie_files(paths, expected_year=None):
     """返回拒绝原因；不能确定是单部电影时保守拒绝。"""
     if not paths:
         return "种子文件清单为空，无法在下载前核对"
+    for name in paths:
+        norm = str(name).replace("\\", "/")
+        path = PurePath(norm)
+        if path.suffix.lower() in DISC_SUFFIXES:
+            return f"种子含原盘镜像文件（{path.suffix.lower()}），已硬拦截，未自动下载"
+        if _DISC_DIR_RE.search(norm):
+            return "种子含蓝光/DVD 原盘目录结构（BDMV/VIDEO_TS），已硬拦截，未自动下载"
     videos = []
     for name in paths:
         path = PurePath(str(name).replace("\\", "/"))
