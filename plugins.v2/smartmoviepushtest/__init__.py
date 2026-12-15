@@ -103,7 +103,7 @@ class SmartMoviePushTest(_PluginBase):
     plugin_name = "智能下载电影资源_惹咪之北_测试"
     plugin_desc = "基于豆瓣榜单与全分类片库（免登录、防反爬），支持可拖动分组与评分/评价人数筛选，精准映射 TMDB/IMDb 后推送或自动下载。"
     plugin_icon = "Telegram_A.png"
-    plugin_version = "1.2.11"
+    plugin_version = "1.2.12"
     plugin_author = "kingsnakerrr"
     author_url = "https://github.com/kingsnakerrr"
     plugin_config_prefix = "smartmoviepushtest_"
@@ -139,6 +139,7 @@ class SmartMoviePushTest(_PluginBase):
     _test_limit = 2
     _site_id = 1
     _site_ids = [1]
+    _excluded_countries = ["印度"]
     _default_bucket_rules = [
         {"key": "new", "label": "新片热门", "enabled": True, "count": 4, "min_score": 4.5, "min_votes": 100, "desc": "近1年热映/新片优先（支持低分高热度大片）"},
         {"key": "recent", "label": "近期口碑", "enabled": True, "count": 4, "min_score": 5.0, "min_votes": 100, "desc": "近1~5年豆瓣口碑佳作"},
@@ -316,6 +317,13 @@ class SmartMoviePushTest(_PluginBase):
         if not self._site_ids:
             self._site_ids = [1]
         self._site_id = self._site_ids[0]
+        raw_excl = config.get("excluded_countries")
+        if raw_excl is None:
+            self._excluded_countries = ["印度"]
+        elif isinstance(raw_excl, list):
+            self._excluded_countries = [str(c).strip() for c in raw_excl if str(c).strip()]
+        else:
+            self._excluded_countries = [c.strip() for c in str(raw_excl).replace("，", ",").replace(";", ",").split(",") if c.strip()]
         # 只在内存中暂存本次站点搜索返回的下载上下文，不把带私站凭据的链接写入 SQLite。
         self._monthly_resource_contexts = {}
         self._new_count = max(0, int(config.get("new_count", 8)))
@@ -395,6 +403,7 @@ class SmartMoviePushTest(_PluginBase):
             "test_limit": self._test_limit,
             "site_id": self._site_id,
             "site_ids": self._site_ids,
+            "excluded_countries": self._excluded_countries,
             "new_count": self._new_count,
             "recent_count": self._recent_count,
             "classic_count": self._classic_count,
@@ -2793,6 +2802,8 @@ class SmartMoviePushTest(_PluginBase):
                 "limit": self._limit,
                 "test_limit": self._test_limit,
                 "site_ids": self._site_ids,
+                "excluded_countries": self._excluded_countries,
+                "country_options": ["印度", "伊朗", "泰国", "土耳其", "俄罗斯", "巴西", "墨西哥", "西班牙", "意大利", "法国", "德国", "日本", "韩国", "英国", "美国", "中国大陆", "中国香港", "中国台湾"],
                 "site_options": self._site_options(),
                 "min_score": self._min_score,
                 "min_votes": self._min_votes,
@@ -3338,6 +3349,14 @@ class SmartMoviePushTest(_PluginBase):
             self._limit = parsed_numbers["limit"]
         if "test_limit" in payload:
             self._test_limit = parsed_numbers["test_limit"]
+        if "excluded_countries" in payload:
+            raw_ec = payload.get("excluded_countries")
+            if isinstance(raw_ec, list):
+                self._excluded_countries = list(dict.fromkeys(str(v).strip() for v in raw_ec if str(v).strip()))
+            elif isinstance(raw_ec, str):
+                self._excluded_countries = list(dict.fromkeys(v.strip() for v in raw_ec.replace("，", ",").replace(";", ",").split(",") if v.strip()))
+            else:
+                self._excluded_countries = []
         if "site_ids" in payload:
             selected = []
             for value in payload.get("site_ids") or []:
@@ -5213,6 +5232,77 @@ class SmartMoviePushTest(_PluginBase):
         if days <= 0:
             return delta_days, f"{months}个月"
         return delta_days, f"{months}个月{days}天"
+
+    _COUNTRY_LANG_HINTS = {
+        "印度": ("hi", "ta", "te", "ml", "kn", "bn", "mr", "pa", "gu", "or", "as"),
+        "伊朗": ("fa",),
+        "泰国": ("th",),
+        "土耳其": ("tr",),
+        "俄罗斯": ("ru",),
+        "日本": ("ja",),
+        "韩国": ("ko",),
+    }
+    _COUNTRY_ISO_HINTS = {
+        "印度": ("IN", "INDIA"),
+        "伊朗": ("IR", "IRAN"),
+        "泰国": ("TH", "THAILAND"),
+        "土耳其": ("TR", "TURKEY"),
+        "俄罗斯": ("RU", "RUSSIA"),
+        "日本": ("JP", "JAPAN"),
+        "韩国": ("KR", "KOREA"),
+        "美国": ("US", "USA"),
+        "英国": ("GB", "UK"),
+        "法国": ("FR", "FRANCE"),
+        "德国": ("DE", "GERMANY"),
+    }
+
+    def _is_excluded_country_movie(self, media: Any) -> str:
+        """检查影片是否属于用户设置的排除国家/地区（仅作用于自动选片，不影响手动订阅/海报墙手动发送）。"""
+        excl = [str(c).strip() for c in (self._excluded_countries or []) if str(c).strip()]
+        if not excl:
+            return ""
+        # 1. 检查豆瓣片库国家字段（origin_country / countries / card_subtitle）
+        raw_countries = ""
+        for attr in ("origin_country", "countries", "country"):
+            v = getattr(media, attr, None)
+            if isinstance(v, (list, tuple, set)):
+                raw_countries += " " + " ".join(str(x) for x in v)
+            elif v:
+                raw_countries += " " + str(v)
+        # 尝试从本地豆瓣库补查 countries
+        did = str(getattr(media, "douban_id", "") or "").strip()
+        tid = getattr(media, "tmdb_id", None)
+        if not raw_countries.strip() and (did or tid):
+            try:
+                db = self._get_catalog_db()
+                row = db.get_movie_by_douban_id(did) if did else (db.get_movie_by_tmdb_id(int(tid)) if tid else None)
+                if row:
+                    raw_countries += " " + str(row.get("countries") or "")
+            except Exception:
+                pass
+        # 检查 TMDB production_countries
+        prod_countries = getattr(media, "production_countries", None) or []
+        prod_tokens = set()
+        for pc in prod_countries:
+            if isinstance(pc, dict):
+                if pc.get("iso_3166_1"):
+                    prod_tokens.add(str(pc["iso_3166_1"]).upper())
+                if pc.get("name"):
+                    prod_tokens.add(str(pc["name"]).upper())
+            elif pc:
+                prod_tokens.add(str(pc).upper())
+        orig_lang = str(getattr(media, "original_language", "") or "").strip().lower()
+
+        for c in excl:
+            if c in raw_countries:
+                return c
+            isos = self._COUNTRY_ISO_HINTS.get(c) or ()
+            if any(iso in prod_tokens for iso in isos):
+                return c
+            langs = self._COUNTRY_LANG_HINTS.get(c) or ()
+            if orig_lang and orig_lang in langs:
+                return c
+        return ""
 
     def _active_mp_subscribed_sets(self) -> Tuple[set, set, set]:
         """读取 MoviePilot 当前全部有效订阅，用于去重与展示「已订阅」状态（兼容 TMDB / 豆瓣 / 片名年份）。"""
@@ -8253,6 +8343,10 @@ class SmartMoviePushTest(_PluginBase):
                         break
                     if isinstance(self._round_pt_budget, dict) and self._round_pt_budget["used"] >= self._round_pt_budget["limit"]:
                         break
+                    excl_country = self._is_excluded_country_movie(media)
+                    if excl_country:
+                        trace("国家排除", f"{media.title_year}：命中排除国家「{excl_country}」，自动跳过（不消耗 PT 额度）")
+                        continue
                     # 豆瓣片库候选按需精准映射到 TMDB/IMDb（命中缓存 0 次请求；映射失败跳过，绝不浪费 PT 额度）
                     if not getattr(media, "tmdb_id", None) and getattr(media, "douban_id", None):
                         resolved_media = self._resolve_douban_to_mediainfo(media)
@@ -8260,6 +8354,10 @@ class SmartMoviePushTest(_PluginBase):
                             trace("豆瓣映射", f"{media.title_year}（豆瓣 {media.douban_id}）：未匹配到 TMDB，跳过（不消耗 PT 额度）")
                             continue
                         media = resolved_media
+                    excl_country_after = self._is_excluded_country_movie(media)
+                    if excl_country_after:
+                        trace("国家排除", f"{media.title_year}：命中排除国家「{excl_country_after}」，自动跳过（不消耗 PT 额度）")
+                        continue
                     tmdb_id = str(media.tmdb_id)
                     if library_snapshot and tmdb_id in (library_snapshot.get("tmdb_ids") or set()):
                         try:
