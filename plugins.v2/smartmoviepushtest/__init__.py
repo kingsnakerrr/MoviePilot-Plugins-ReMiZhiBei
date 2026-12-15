@@ -103,7 +103,7 @@ class SmartMoviePushTest(_PluginBase):
     plugin_name = "智能下载电影资源_惹咪之北_测试"
     plugin_desc = "基于豆瓣榜单与全分类片库（免登录、防反爬），支持可拖动分组与评分/评价人数筛选，精准映射 TMDB/IMDb 后推送或自动下载。"
     plugin_icon = "Telegram_A.png"
-    plugin_version = "1.2.14"
+    plugin_version = "1.2.15"
     plugin_author = "kingsnakerrr"
     author_url = "https://github.com/kingsnakerrr"
     plugin_config_prefix = "smartmoviepushtest_"
@@ -6177,6 +6177,75 @@ class SmartMoviePushTest(_PluginBase):
             self._report_error("下载核验", f"读取 MoviePilot 正在下载详情失败：{err}")
             return 0, []
 
+    @staticmethod
+    def _serialize_context_for_queue(media: Any, context: Any) -> Optional[dict]:
+        """将已命中的种子与媒体信息持久化为 JSON 快照，随等候队列落盘，重启 MP 不丢失，补位时 0 搜索直提。"""
+        try:
+            torrent = getattr(context, "torrent_info", None)
+            if not torrent or not getattr(torrent, "enclosure", None):
+                return None
+            t_fields = (
+                "site", "site_name", "site_cookie", "site_ua", "site_proxy", "site_order",
+                "site_downloader", "title", "description", "imdbid", "enclosure", "page_url",
+                "size", "seeders", "peers", "grabs", "pubdate", "date_elapsed", "freedate",
+                "uploadvolumefactor", "downloadvolumefactor", "hit_and_run", "labels",
+                "pri_order", "volume_factor",
+            )
+            t_dict = {}
+            for k in t_fields:
+                v = getattr(torrent, k, None)
+                if v is not None:
+                    t_dict[k] = v if isinstance(v, (str, int, float, bool, list)) else str(v)
+            m_src = getattr(context, "media_info", None) or media
+            m_dict = {}
+            if m_src is not None:
+                for k in ("tmdb_id", "imdb_id", "douban_id", "title", "en_title", "original_title",
+                          "year", "release_date", "category", "poster_path", "backdrop_path",
+                          "overview", "original_language"):
+                    v = getattr(m_src, k, None)
+                    if v is not None:
+                        m_dict[k] = v if isinstance(v, (str, int, float, bool)) else str(v)
+            return {"cached_at": time.time(), "torrent": t_dict, "media": m_dict}
+        except Exception:
+            return None
+
+    @staticmethod
+    def _restore_context_from_queue(item: dict, max_age_seconds: int = 172800) -> Optional[Context]:
+        """从队列持久化快照还原 Context（48 小时内有效）；供补位 0 搜索直接提交下载。"""
+        try:
+            payload = item.get("cached_context")
+            if not isinstance(payload, dict):
+                return None
+            cached_at = float(payload.get("cached_at") or 0)
+            if cached_at <= 0 or (time.time() - cached_at) > max_age_seconds:
+                return None
+            t_dict = payload.get("torrent") or {}
+            m_dict = payload.get("media") or {}
+            if not t_dict.get("enclosure"):
+                return None
+            torrent = TorrentInfo()
+            for k, v in t_dict.items():
+                try:
+                    setattr(torrent, k, v)
+                except Exception:
+                    pass
+            media = MediaInfo()
+            media.type = MediaType.MOVIE
+            for k, v in m_dict.items():
+                try:
+                    setattr(media, k, v)
+                except Exception:
+                    pass
+            if not getattr(media, "tmdb_id", None) and item.get("tmdb_id"):
+                media.tmdb_id = int(item["tmdb_id"])
+            if not getattr(media, "title", None) and item.get("title"):
+                media.title = re.sub(r"\s*\(\d{4}\)\s*$", "", str(item["title"])).strip()
+            meta = MetaInfo(title=str(getattr(torrent, "title", "") or getattr(media, "title", "") or ""))
+            meta.type = MediaType.MOVIE
+            return Context(meta_info=meta, media_info=media, torrent_info=torrent)
+        except Exception:
+            return None
+
     def _enqueue_download(self, media: MediaInfo, context: Context,
                           channel: Any = None, userid: Any = None,
                           source: str = "random") -> bool:
@@ -6202,6 +6271,7 @@ class SmartMoviePushTest(_PluginBase):
             "title": media.title_year,
             "source": source,
             "torrent_identity": self._torrent_identity(context),
+            "cached_context": self._serialize_context_for_queue(media, context),
             "channel": channel.value if hasattr(channel, "value") else channel,
             "userid": userid,
             "created_at": datetime.now().isoformat(timespec="seconds"),
@@ -6756,6 +6826,29 @@ class SmartMoviePushTest(_PluginBase):
                 if is_annual:
                     annual_attempts += 1
                 try:
+                    cached_ctx = self._restore_context_from_queue(item)
+                    if cached_ctx is not None:
+                        if (is_annual and not self._annual_dispatch_enabled) or (not is_annual and not self._random_download_enabled):
+                            continue
+                        ok_cached, err_cached = self._submit_download(
+                            cached_ctx.media_info, cached_ctx,
+                            channel=None, userid=item.get("userid"),
+                            username="智能电影推荐队列",
+                            origin=item.get("source") or "random",
+                            display_title=str(item.get("title") or ""),
+                        )
+                        if ok_cached:
+                            remaining = self._load_download_queue()
+                            submitted += 1
+                            if is_annual:
+                                annual_submitted += 1
+                            else:
+                                non_annual_submitted += 1
+                            # 命中缓存 0 搜索直提，不计入本轮 PT 搜索次数
+                            queue_attempts = max(0, queue_attempts - 1)
+                            logger.info(f"顺序下载队列命中缓存 0 搜索直提：{item.get('title')}")
+                            continue
+                        logger.info(f"队列缓存种子直提失败（{err_cached}），回退重新搜索：{item.get('title')}")
                     if is_annual:
                         self._append_plugin_log("年度下载", f"正在查询 {item.get('title')} 的 PT 资源（本次补位 {annual_attempts}/{self._annual_dispatch_count * 2}）")
                     outcome = self._search_outcome(
