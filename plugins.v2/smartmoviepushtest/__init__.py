@@ -103,7 +103,7 @@ class SmartMoviePushTest(_PluginBase):
     plugin_name = "智能下载电影资源_惹咪之北_测试"
     plugin_desc = "基于豆瓣榜单与全分类片库（免登录、防反爬），支持可拖动分组与评分/评价人数筛选，精准映射 TMDB/IMDb 后推送或自动下载。"
     plugin_icon = "Telegram_A.png"
-    plugin_version = "1.2.10"
+    plugin_version = "1.2.11"
     plugin_author = "kingsnakerrr"
     author_url = "https://github.com/kingsnakerrr"
     plugin_config_prefix = "smartmoviepushtest_"
@@ -236,7 +236,55 @@ class SmartMoviePushTest(_PluginBase):
     _monthly_batch_lock = threading.Lock()
     _monthly_batch_job = {}
 
+    @classmethod
+    def _install_mp_subtitle_filename_patch(cls) -> None:
+        """临时兼容 MP v3 TorrentHelper.get_url_filename 未识别大写 Content-Disposition 导致馒头外挂字幕被丢弃的 Bug；官方修复后自检通过自动失效。"""
+        try:
+            from app.application.torrent.download import TorrentHelper
+            from urllib.parse import unquote as _unquote
+            if getattr(TorrentHelper.get_url_filename, "_smpt_cd_patched", False):
+                return
+            orig = TorrentHelper.get_url_filename
+
+            class _ProbeResp:
+                headers = {"Content-Disposition": 'form-data; name="attachment"; filename="probe_test.ass"'}
+
+            probe_res = str(orig(_ProbeResp(), "https://api.m-team.cc/api/subtitle/dlV2?credential=probe") or "")
+            if probe_res.lower().endswith(".ass"):
+                # MP 官方已修复大写 Content-Disposition 解析，补丁自动失效
+                return
+
+            _KNOWN_EXTS = (".srt", ".ass", ".ssa", ".vtt", ".sub", ".sup", ".zip", ".rar", ".7z", ".torrent")
+
+            def _patched_get_url_filename(req: Any, url: str) -> str:
+                res = orig(req, url)
+                if req and getattr(req, "headers", None):
+                    if not (res and any(str(res).lower().endswith(e) for e in _KNOWN_EXTS)):
+                        hdrs = req.headers
+                        cd = ""
+                        for k, v in (hdrs.items() if hasattr(hdrs, "items") else []):
+                            if str(k).lower() == "content-disposition" and v:
+                                cd = str(v)
+                                break
+                        if cd:
+                            m_star = re.search(r"filename\*\s*=\s*(?:[^']*)'[^']*'([^;]+)", cd, re.I)
+                            m_plain = re.search(r'filename\s*=\s*"?([^";]+)"?', cd, re.I)
+                            raw_fn = (m_star.group(1) if m_star else (m_plain.group(1) if m_plain else "")).strip().strip('"')
+                            if raw_fn:
+                                try:
+                                    return _unquote(raw_fn)
+                                except Exception:
+                                    return raw_fn
+                return res
+
+            _patched_get_url_filename._smpt_cd_patched = True
+            TorrentHelper.get_url_filename = staticmethod(_patched_get_url_filename)
+            logger.info("SmartMoviePushTest：已启用 MP v3 馒头外挂字幕文件名兼容补丁（待 MP 官方修复后自动失效）")
+        except Exception as err:
+            logger.debug(f"安装 MP 字幕文件名兼容补丁跳过：{err}")
+
     def init_plugin(self, config: dict = None):
+        self._install_mp_subtitle_filename_patch()
         self.stop_service()
         config = config or {}
         self._enabled = bool(config.get("enabled", False))
