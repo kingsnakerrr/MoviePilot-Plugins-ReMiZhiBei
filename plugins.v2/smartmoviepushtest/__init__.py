@@ -103,7 +103,7 @@ class SmartMoviePushTest(_PluginBase):
     plugin_name = "智能下载电影资源_惹咪之北_测试"
     plugin_desc = "基于豆瓣榜单与全分类片库（免登录、防反爬），支持可拖动分组与评分/评价人数筛选，精准映射 TMDB/IMDb 后推送或自动下载。"
     plugin_icon = "Telegram_A.png"
-    plugin_version = "1.2.13"
+    plugin_version = "1.2.14"
     plugin_author = "kingsnakerrr"
     author_url = "https://github.com/kingsnakerrr"
     plugin_config_prefix = "smartmoviepushtest_"
@@ -140,6 +140,7 @@ class SmartMoviePushTest(_PluginBase):
     _site_id = 1
     _site_ids = [1]
     _excluded_countries = ["印度"]
+    _queue_pause_threshold = 100
     _default_bucket_rules = [
         {"key": "new", "label": "新片热门", "enabled": True, "count": 4, "min_score": 4.5, "min_votes": 100, "desc": "近1年热映/新片优先（支持低分高热度大片）"},
         {"key": "recent", "label": "近期口碑", "enabled": True, "count": 4, "min_score": 5.0, "min_votes": 100, "desc": "近1~5年豆瓣口碑佳作"},
@@ -269,6 +270,7 @@ class SmartMoviePushTest(_PluginBase):
         if not self._site_ids:
             self._site_ids = [1]
         self._site_id = self._site_ids[0]
+        self._queue_pause_threshold = max(0, int(config.get("queue_pause_threshold") if config.get("queue_pause_threshold") is not None else 100))
         raw_excl = config.get("excluded_countries")
         if raw_excl is None:
             self._excluded_countries = ["印度"]
@@ -356,6 +358,7 @@ class SmartMoviePushTest(_PluginBase):
             "site_id": self._site_id,
             "site_ids": self._site_ids,
             "excluded_countries": self._excluded_countries,
+            "queue_pause_threshold": self._queue_pause_threshold,
             "new_count": self._new_count,
             "recent_count": self._recent_count,
             "classic_count": self._classic_count,
@@ -517,6 +520,15 @@ class SmartMoviePushTest(_PluginBase):
         if time.time() < float(self.get_data(self._pt_cooldown_key) or 0):
             self._append_plugin_log("定时任务", "馒头站点限流冷却中，本轮暂停新增搜索", "warning")
             return
+        if self._queue_pause_threshold > 0:
+            non_annual_q = sum(item.get("source") != "annual" for item in self._load_download_queue())
+            if non_annual_q >= self._queue_pause_threshold:
+                self._append_plugin_log(
+                    "定时任务",
+                    f"等候队列已有 {non_annual_q} 部（达保护上限 {self._queue_pause_threshold} 部），本轮跳过随机搜索以优先消化队列；定时开关保持开启，降至上限以下自动恢复",
+                    "warning",
+                )
+                return
         # 等候项可能因连续无资源而长期留在队列；不能用队列长度阻断整轮
         # 随机扫描，否则即使下载槽位空着，也永远不会寻找新的电影。
         wall_now = time.time()
@@ -2755,6 +2767,7 @@ class SmartMoviePushTest(_PluginBase):
                 "test_limit": self._test_limit,
                 "site_ids": self._site_ids,
                 "excluded_countries": self._excluded_countries,
+                "queue_pause_threshold": self._queue_pause_threshold,
                 "country_options": ["印度", "伊朗", "泰国", "土耳其", "俄罗斯", "巴西", "墨西哥", "西班牙", "意大利", "法国", "德国", "日本", "韩国", "英国", "美国", "中国大陆", "中国香港", "中国台湾"],
                 "site_options": self._site_options(),
                 "min_score": self._min_score,
@@ -3301,6 +3314,11 @@ class SmartMoviePushTest(_PluginBase):
             self._limit = parsed_numbers["limit"]
         if "test_limit" in payload:
             self._test_limit = parsed_numbers["test_limit"]
+        if "queue_pause_threshold" in payload:
+            try:
+                self._queue_pause_threshold = max(0, min(int(payload.get("queue_pause_threshold") or 0), 5000))
+            except (TypeError, ValueError):
+                self._queue_pause_threshold = 100
         if "excluded_countries" in payload:
             raw_ec = payload.get("excluded_countries")
             if isinstance(raw_ec, list):
