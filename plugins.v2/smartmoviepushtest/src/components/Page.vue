@@ -1866,6 +1866,12 @@ onUnmounted(() => {
               <VChip v-else size="small" color="secondary" variant="tonal">排队等候搜索</VChip>
               <div v-if="item.last_resource_check" class="text-caption text-medium-emphasis mt-1">上次查：{{ formatLogTime(item.last_resource_check) }}</div>
             </template>
+            <template #item.created_at="{ item }">
+              <div style="line-height: 1.25; white-space: nowrap;">
+                <div>{{ formatShanghaiDateLines(item.created_at || item.added_at).date }}</div>
+                <div class="text-caption text-medium-emphasis">{{ formatShanghaiDateLines(item.created_at || item.added_at).time }}</div>
+              </div>
+            </template>
             <template #item.actions="{ item }"><VBtn size="small" color="error" variant="tonal" @click="runAction('remove_queue', { key: item.key })">取消下载</VBtn></template>
           </VDataTable>
         </VCardText>
@@ -1938,6 +1944,18 @@ onUnmounted(() => {
           </div>
           <div class="text-caption text-medium-emphasis mb-2">当前列表 {{ historyView.total || 0 }} 条；{{ historySource === 'annual' ? '只显示明确标记为年度方式提交的任务；旧版未记录来源的任务不猜测归属。' : '仅统计本插件提交的任务，含历史归档。' }}默认每页 100 条。待入库＝下载完成、等待 MP 整理；已整理＝MP 已整理、等待上传及 Emby 扫描；已整理未入库＝整理超过 24 小时仍未在 Emby 找到，需排查上传、扫描或匹配情况。</div>
           <VDataTable :headers="historyHeaders" :items="historyView.items || []" :items-per-page="historyPageSize" hide-default-footer density="compact" hover>
+            <template #item.submitted_at="{ item }">
+              <div style="line-height: 1.25; white-space: nowrap;">
+                <div>{{ formatShanghaiDateLines(item.submitted_at).date }}</div>
+                <div class="text-caption text-medium-emphasis">{{ formatShanghaiDateLines(item.submitted_at).time }}</div>
+              </div>
+            </template>
+            <template #item.download_completed_at="{ item }">
+              <div style="line-height: 1.25; white-space: nowrap;">
+                <div>{{ formatShanghaiDateLines(item.download_completed_at).date }}</div>
+                <div class="text-caption text-medium-emphasis">{{ formatShanghaiDateLines(item.download_completed_at).time }}</div>
+              </div>
+            </template>
             <template #item.result="{ item }">
               <VChip size="small" :color="historyStatusMeta[item.view_status]?.color || 'secondary'" :title="item.organize_error || ''">{{ historyStatusMeta[item.view_status]?.title || '未知状态' }}</VChip>
             </template>

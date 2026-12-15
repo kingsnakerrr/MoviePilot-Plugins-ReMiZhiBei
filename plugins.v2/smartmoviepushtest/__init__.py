@@ -103,7 +103,7 @@ class SmartMoviePushTest(_PluginBase):
     plugin_name = "智能下载电影资源_惹咪之北_测试"
     plugin_desc = "基于豆瓣榜单与全分类片库（免登录、防反爬），支持可拖动分组与评分/评价人数筛选，精准映射 TMDB/IMDb 后推送或自动下载。"
     plugin_icon = "Telegram_A.png"
-    plugin_version = "1.2.15"
+    plugin_version = "1.2.16"
     plugin_author = "kingsnakerrr"
     author_url = "https://github.com/kingsnakerrr"
     plugin_config_prefix = "smartmoviepushtest_"
@@ -1930,6 +1930,7 @@ class SmartMoviePushTest(_PluginBase):
                     "priority": priority,
                     "status": "queued",
                     "added_at": now_iso,
+                    "created_at": now_iso,
                     "attempts": 0,
                     "resource_misses": 0,
                 })
@@ -5070,7 +5071,12 @@ class SmartMoviePushTest(_PluginBase):
 
     def _load_download_queue(self) -> List[dict]:
         value = self.get_data(self._download_queue_key)
-        return value if isinstance(value, list) else []
+        if not isinstance(value, list):
+            return []
+        for row in value:
+            if isinstance(row, dict) and not row.get("created_at") and row.get("added_at"):
+                row["created_at"] = row["added_at"]
+        return value
 
     def _retire_exhausted_random_queue(self) -> int:
         """连续两次无匹配资源的随机片退出补位队列，移入随机无资源卡片列表。"""
