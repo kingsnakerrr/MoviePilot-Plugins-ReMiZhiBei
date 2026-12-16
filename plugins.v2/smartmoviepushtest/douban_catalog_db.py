@@ -598,14 +598,14 @@ class DoubanCatalogDB:
                 if mv > 0:
                     where.append("douban_votes >= ?")
                     params.append(mv)
-                if unowned_only:
-                    where.append("in_emby = 0")
                 rows = conn.execute(
                     f"SELECT * FROM douban_movies WHERE {' AND '.join(where)} ORDER BY {order_sql} LIMIT ?",
                     params + [limit_per_year],
                 ).fetchall()
                 items = []
                 for idx, r in enumerate(rows, 1):
+                    if unowned_only and int(r["in_emby"] or 0) == 1:
+                        continue
                     d = dict(r)
                     d["rank"] = idx
                     d["poster_path"] = d.get("poster_url") or ""

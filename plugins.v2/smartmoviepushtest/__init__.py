@@ -103,7 +103,7 @@ class SmartMoviePushTest(_PluginBase):
     plugin_name = "智能下载电影资源_惹咪之北_测试"
     plugin_desc = "基于豆瓣榜单与全分类片库（免登录、防反爬），支持可拖动分组与评分/评价人数筛选，精准映射 TMDB/IMDb 后推送或自动下载。"
     plugin_icon = "Telegram_A.png"
-    plugin_version = "1.2.17"
+    plugin_version = "1.2.18"
     plugin_author = "kingsnakerrr"
     author_url = "https://github.com/kingsnakerrr"
     plugin_config_prefix = "smartmoviepushtest_"
@@ -7427,7 +7427,7 @@ class SmartMoviePushTest(_PluginBase):
                     params={
                         "IncludeItemTypes": "Movie",
                         "Recursive": "true",
-                        "Fields": "ProviderIds,ProductionYear",
+                        "Fields": "ProviderIds,ProductionYear,OriginalTitle,Path",
                         "StartIndex": start,
                         "Limit": page_size,
                         "api_key": apikey,
@@ -7447,10 +7447,16 @@ class SmartMoviePushTest(_PluginBase):
                     )
                     if tmdb_id:
                         by_tmdb.setdefault(tmdb_id, movie)
-                    title = " ".join(str(movie.get("Name") or "").casefold().split())
                     year = str(movie.get("ProductionYear") or "")
-                    if title and year:
-                        by_title_year.setdefault((title, year), movie)
+                    if year:
+                        for raw_t in (
+                            movie.get("Name"),
+                            movie.get("OriginalTitle"),
+                            SmartMoviePushTest._extract_filename_title(movie.get("Path")),
+                        ):
+                            t_norm = " ".join(str(raw_t or "").casefold().split())
+                            if t_norm:
+                                by_title_year.setdefault((t_norm, year), movie)
                 start += len(movies)
                 total = int(payload.get("TotalRecordCount") or 0)
                 if not movies or start >= total:
@@ -7474,6 +7480,19 @@ class SmartMoviePushTest(_PluginBase):
             }
             self._library_snapshot_time = time.monotonic()
 
+    @staticmethod
+    def _extract_filename_title(path_val: Any) -> str:
+        """从媒体文件路径/文件名中提取年份前的标准片名，例如 '毒液：最后一舞 (2024) - 2160p.mkv' -> '毒液：最后一舞'。"""
+        raw = str(path_val or "").strip()
+        if not raw:
+            return ""
+        base = raw.replace("\\", "/").rsplit("/", 1)[-1]
+        stem = re.sub(r"\.[A-Za-z0-9]{2,5}$", "", base).strip()
+        m = re.match(r"^(.+?)\s*[\(\（](?:19|20)\d{2}[\)\）]", stem)
+        if m:
+            return m.group(1).strip()
+        return ""
+
     def _local_mp_library_snapshot(self) -> Optional[dict]:
         """兜底读取 MoviePilot 本地 mediaserveritem 表中的电影 TMDB ID（兼容 MP v2 与 v3）。"""
         import sqlite3
@@ -7486,35 +7505,42 @@ class SmartMoviePushTest(_PluginBase):
             conn = sqlite3.connect(str(db_path), timeout=5)
             cur = conn.cursor()
             cols = {r[1] for r in cur.execute("PRAGMA table_info(mediaserveritem)").fetchall()}
+            has_orig = "original_title" in cols
+            has_path = "path" in cols
+            extra_cols = (", original_title" if has_orig else ", ''") + (", path" if has_path else ", ''")
             if "media_id" in cols:
                 rows = cur.execute(
-                    "SELECT media_id, title, year, media_source FROM mediaserveritem "
+                    f"SELECT media_id, title, year, media_source{extra_cols} FROM mediaserveritem "
                     "WHERE item_type IN ('电影', 'movie', 'Movie')"
                 ).fetchall()
-                for mid, title, year, src in rows:
+                for mid, title, year, src, orig_t, mpath in rows:
                     src_l = str(src or "").lower()
                     if mid and (not src_l or "tmdb" in src_l or "themoviedb" in src_l):
                         mid_s = str(mid).strip()
                         if mid_s.isdigit():
                             tmdb_ids.add(mid_s)
-                    t_norm = " ".join(str(title or "").casefold().split())
                     y_norm = str(year or "")[:4]
-                    if t_norm and y_norm:
-                        title_years.add((t_norm, y_norm))
+                    if y_norm:
+                        for raw_t in (title, orig_t, self._extract_filename_title(mpath)):
+                            t_norm = " ".join(str(raw_t or "").casefold().split())
+                            if t_norm:
+                                title_years.add((t_norm, y_norm))
             elif "tmdbid" in cols:
                 rows = cur.execute(
-                    "SELECT tmdbid, title, year FROM mediaserveritem "
+                    f"SELECT tmdbid, title, year{extra_cols} FROM mediaserveritem "
                     "WHERE item_type IN ('电影', 'movie', 'Movie')"
                 ).fetchall()
-                for mid, title, year in rows:
+                for mid, title, year, orig_t, mpath in rows:
                     if mid:
                         mid_s = str(mid).strip()
                         if mid_s.isdigit():
                             tmdb_ids.add(mid_s)
-                    t_norm = " ".join(str(title or "").casefold().split())
                     y_norm = str(year or "")[:4]
-                    if t_norm and y_norm:
-                        title_years.add((t_norm, y_norm))
+                    if y_norm:
+                        for raw_t in (title, orig_t, self._extract_filename_title(mpath)):
+                            t_norm = " ".join(str(raw_t or "").casefold().split())
+                            if t_norm:
+                                title_years.add((t_norm, y_norm))
             conn.close()
         except Exception as err:
             logger.warning(f"读取 MoviePilot 本地 mediaserveritem 失败：{err}")
