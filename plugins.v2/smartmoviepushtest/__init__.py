@@ -103,7 +103,7 @@ class SmartMoviePushTest(_PluginBase):
     plugin_name = "智能下载电影资源_惹咪之北_测试"
     plugin_desc = "基于豆瓣榜单与全分类片库（免登录、防反爬），支持可拖动分组与评分/评价人数筛选，精准映射 TMDB/IMDb 后推送或自动下载。"
     plugin_icon = "Telegram_A.png"
-    plugin_version = "1.2.16"
+    plugin_version = "1.2.17"
     plugin_author = "kingsnakerrr"
     author_url = "https://github.com/kingsnakerrr"
     plugin_config_prefix = "smartmoviepushtest_"
@@ -1886,7 +1886,13 @@ class SmartMoviePushTest(_PluginBase):
         if not raw_douban_ids and not raw_tmdb_ids:
             return {"success": False, "message": "请先勾选至少一部电影"}
         db = self._get_catalog_db()
-        added, skipped_emby, skipped_dup, failed_map = 0, 0, 0, 0
+        added, skipped_emby, skipped_dup, skipped_no_resource, failed_map = 0, 0, 0, 0, 0
+        miss_scope = self._scan_scope()
+        blocked_miss_ids = {
+            str(r.get("tmdb_id"))
+            for r in (self.get_data(self._search_misses_key) or [])
+            if isinstance(r, dict) and r.get("tmdb_id") and miss_policy.is_blocked(r, miss_scope)
+        }
         now_iso = datetime.now().isoformat(timespec="seconds")
 
         rows_to_queue: List[Dict[str, Any]] = []
@@ -1919,6 +1925,9 @@ class SmartMoviePushTest(_PluginBase):
                 if str(tid) in existing_ids:
                     skipped_dup += 1
                     continue
+                if str(tid) in blocked_miss_ids:
+                    skipped_no_resource += 1
+                    continue
                 new_entries.append({
                     "key": f"catalog:{tid}",
                     "tmdb_id": tid,
@@ -1946,9 +1955,11 @@ class SmartMoviePushTest(_PluginBase):
             msg += f"，跳过已入库 {skipped_emby} 部"
         if skipped_dup:
             msg += f"，已在队列 {skipped_dup} 部"
+        if skipped_no_resource:
+            msg += f"，跳过无资源名单 {skipped_no_resource} 部"
         if failed_map:
             msg += f"，TMDB 映射失败 {failed_map} 部"
-        return {"success": True, "message": msg, "data": {"added": added, "skipped_emby": skipped_emby, "skipped_dup": skipped_dup, "failed_map": failed_map}}
+        return {"success": True, "message": msg, "data": {"added": added, "skipped_emby": skipped_emby, "skipped_dup": skipped_dup, "skipped_no_resource": skipped_no_resource, "failed_map": failed_map}}
 
     def _api_catalog_suppress_movie(self, payload: dict) -> dict:
         did = str(payload.get("douban_id") or "").strip()
@@ -6764,13 +6775,30 @@ class SmartMoviePushTest(_PluginBase):
                 (item for item in queue if item.get("source") != "annual" and int(item.get("resource_misses") or 0) > 0),
                 key=lambda row: (int(row.get("resource_misses") or 0), str(row.get("last_resource_check") or "")),
             )
-            # 队列也必须遵守扫描阶段写下的影片级冷却。
+            # 队列也必须遵守扫描阶段写下的影片级冷却；非年度候选若已在无资源冷却名单中，直接移出避免死卡队列。
             miss_scope = self._scan_scope()
             blocked_misses = {
                 str(row.get("tmdb_id")): row
                 for row in (self.get_data(self._search_misses_key) or [])
                 if isinstance(row, dict) and miss_policy.is_blocked(row, miss_scope)
             }
+            blocked_non_annual = [
+                item for item in queue
+                if item.get("source") != "annual" and str(item.get("tmdb_id") or "") in blocked_misses
+            ]
+            if blocked_non_annual:
+                blocked_keys = {item.get("key") for item in blocked_non_annual}
+                queue = [item for item in queue if item.get("key") not in blocked_keys]
+                remaining = list(queue)
+                self.save_data(self._download_queue_key, queue)
+                self._append_plugin_log(
+                    "队列清理",
+                    f"已在无资源名单（不再自动重搜），自动移出 {len(blocked_non_annual)} 条等候任务",
+                )
+                random_fresh = [item for item in random_fresh if item.get("key") not in blocked_keys]
+                random_recheck = [item for item in random_recheck if item.get("key") not in blocked_keys]
+                if not queue:
+                    return
             annual_first = self.get_data(self._queue_annual_first_key) is not False
             self.save_data(self._queue_annual_first_key, not annual_first)
             fresh_ordered = interleave_candidates(annual_fresh, random_fresh, annual_first)
