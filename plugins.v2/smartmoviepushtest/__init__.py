@@ -103,7 +103,7 @@ class SmartMoviePushTest(_PluginBase):
     plugin_name = "智能下载电影资源_惹咪之北_测试"
     plugin_desc = "基于豆瓣榜单与全分类片库（免登录、防反爬），支持可拖动分组与评分/评价人数筛选，精准映射 TMDB/IMDb 后推送或自动下载。"
     plugin_icon = "Telegram_A.png"
-    plugin_version = "1.2.19"
+    plugin_version = "1.2.20"
     plugin_author = "kingsnakerrr"
     author_url = "https://github.com/kingsnakerrr"
     plugin_config_prefix = "smartmoviepushtest_"
@@ -200,6 +200,7 @@ class SmartMoviePushTest(_PluginBase):
     _suppressed_key = "suppressed_movies"
     _daily_messages_key = "daily_messages"
     _download_queue_key = "download_queue"
+    _catalog_push_history_key = "catalog_push_history"
     _queue_annual_first_key = "queue_annual_first"
     _no_resource_key = "no_resource_movies"
     _resource_recheck_key = "no_resource_recheck"
@@ -1879,10 +1880,44 @@ class SmartMoviePushTest(_PluginBase):
         )
         return {"success": True, "data": data}
 
+    def _load_catalog_push_history(self) -> List[Dict[str, Any]]:
+        rows = self.get_data(self._catalog_push_history_key)
+        return [r for r in rows if isinstance(r, dict)] if isinstance(rows, list) else []
+
+    def _save_catalog_push_history(self, rows: List[Dict[str, Any]]) -> None:
+        self.save_data(self._catalog_push_history_key, rows[:200])
+
+    def _upsert_catalog_push_history(self, record: Dict[str, Any]) -> None:
+        with self._queue_lock:
+            rows = self._load_catalog_push_history()
+            rid = str(record.get("id") or "")
+            idx = next((i for i, r in enumerate(rows) if str(r.get("id") or "") == rid), None)
+            if idx is not None:
+                rows[idx] = {**rows[idx], **record}
+            else:
+                rows.insert(0, record)
+            self._save_catalog_push_history(rows)
+
+    def _api_catalog_push_history_delete(self, payload: dict) -> dict:
+        rid = str(payload.get("record_id") or "").strip()
+        if not rid:
+            return {"success": False, "message": "缺少记录 ID"}
+        with self._queue_lock:
+            rows = self._load_catalog_push_history()
+            kept = [r for r in rows if str(r.get("id") or "") != rid]
+            self._save_catalog_push_history(kept)
+        return {"success": True, "message": "已删除该条推送记录"}
+
+    def _api_catalog_push_history_clear(self) -> dict:
+        with self._queue_lock:
+            self._save_catalog_push_history([])
+        return {"success": True, "message": "已清空推送记录"}
+
     def _api_catalog_queue_movies(self, payload: dict) -> dict:
         raw_douban_ids = [str(x).strip() for x in (payload.get("douban_ids") or []) if str(x).strip()]
         raw_tmdb_ids = [int(str(x)) for x in (payload.get("tmdb_ids") or []) if str(x).isdigit()]
         priority = bool(payload.get("priority"))
+        push_meta = payload.get("push_meta") if isinstance(payload.get("push_meta"), dict) else {}
         if not raw_douban_ids and not raw_tmdb_ids:
             return {"success": False, "message": "请先勾选至少一部电影"}
         db = self._get_catalog_db()
@@ -1956,6 +1991,32 @@ class SmartMoviePushTest(_PluginBase):
                     self.save_data(self._download_queue_key, queue[:10000])
             return f_added, f_dup, f_nr
 
+        # 构建本次推送历史记录元数据
+        row_years = sorted({int(r.get("year")) for r in rows_to_queue if str(r.get("year") or "").isdigit()})
+        y_from = push_meta.get("year_from") if push_meta.get("year_from") not in (None, "") else (row_years[0] if row_years else "")
+        y_to = push_meta.get("year_to") if push_meta.get("year_to") not in (None, "") else (row_years[-1] if row_years else "")
+        rec_id = secrets.token_hex(6)
+        base_record = {
+            "id": rec_id,
+            "pushed_at": now_iso,
+            "source_label": str(push_meta.get("source_label") or "豆瓣片库"),
+            "year_from": y_from,
+            "year_to": y_to,
+            "top_n": push_meta.get("top_n"),
+            "min_votes": push_meta.get("min_votes"),
+            "sort": str(push_meta.get("sort") or ""),
+            "unowned_only": bool(push_meta.get("unowned_only", False)),
+            "priority": priority,
+            "selected_count": len(rows_to_queue),
+            "added_count": 0,
+            "skipped_emby": skipped_emby,
+            "skipped_dup": 0,
+            "skipped_no_resource": 0,
+            "failed_map": 0,
+            "status": "running" if len(pending_rows) > 30 else "done",
+        }
+        self._upsert_catalog_push_history(base_record)
+
         if len(pending_rows) > 30:
             def _bg_queue_worker(work_rows: List[Dict[str, Any]], pre_skipped_emby: int) -> None:
                 bg_added, bg_dup, bg_nr, bg_fail = 0, 0, 0, 0
@@ -1981,11 +2042,27 @@ class SmartMoviePushTest(_PluginBase):
                         bg_nr += nr
                         insert_pos += a
                         batch = []
+                        self._upsert_catalog_push_history({
+                            "id": rec_id,
+                            "added_count": bg_added,
+                            "skipped_dup": bg_dup,
+                            "skipped_no_resource": bg_nr,
+                            "failed_map": bg_fail,
+                            "status": "running",
+                        })
                 if batch:
                     a, d, nr = _flush_pairs(batch, insert_pos)
                     bg_added += a
                     bg_dup += d
                     bg_nr += nr
+                self._upsert_catalog_push_history({
+                    "id": rec_id,
+                    "added_count": bg_added,
+                    "skipped_dup": bg_dup,
+                    "skipped_no_resource": bg_nr,
+                    "failed_map": bg_fail,
+                    "status": "done",
+                })
                 self._append_plugin_log(
                     "豆瓣片库",
                     f"后台大批量入队完成：已加入等候 {bg_added} 部，跳过已入库 {pre_skipped_emby} 部，已在队列 {bg_dup} 部，无资源名单 {bg_nr} 部，映射失败 {bg_fail} 部",
@@ -2010,6 +2087,14 @@ class SmartMoviePushTest(_PluginBase):
                 continue
             resolved_pairs.append((row, mi))
         added, skipped_dup, skipped_no_resource = _flush_pairs(resolved_pairs, 0)
+        self._upsert_catalog_push_history({
+            "id": rec_id,
+            "added_count": added,
+            "skipped_dup": skipped_dup,
+            "skipped_no_resource": skipped_no_resource,
+            "failed_map": failed_map,
+            "status": "done",
+        })
         if added:
             self._append_plugin_log("豆瓣片库", f"已将 {added} 部豆瓣电影{'插队优先' if priority else ''}加入等候下载队列")
         msg = f"已加入等候下载 {added} 部"
@@ -2883,6 +2968,7 @@ class SmartMoviePushTest(_PluginBase):
             "disk_scan": self.get_data(self._disk_scan_key) or {},
             "monthly_tasks": self._monthly_task_summaries(),
             "monthly_archives": self._monthly_archive_summaries(),
+            "catalog_push_history": self._load_catalog_push_history(),
         }
 
     @staticmethod
@@ -3550,6 +3636,10 @@ class SmartMoviePushTest(_PluginBase):
             return self._api_catalog_annual_charts(payload)
         elif action == "catalog_queue_movies":
             return self._api_catalog_queue_movies(payload)
+        elif action == "catalog_push_history_delete":
+            return self._api_catalog_push_history_delete(payload)
+        elif action == "catalog_push_history_clear":
+            return self._api_catalog_push_history_clear()
         elif action == "catalog_suppress_movie":
             return self._api_catalog_suppress_movie(payload)
         elif action == "telegram_test":
