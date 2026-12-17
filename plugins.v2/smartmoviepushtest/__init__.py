@@ -103,7 +103,7 @@ class SmartMoviePushTest(_PluginBase):
     plugin_name = "智能下载电影资源_惹咪之北_测试"
     plugin_desc = "基于豆瓣榜单与全分类片库（免登录、防反爬），支持可拖动分组与评分/评价人数筛选，精准映射 TMDB/IMDb 后推送或自动下载。"
     plugin_icon = "Telegram_A.png"
-    plugin_version = "1.2.18"
+    plugin_version = "1.2.19"
     plugin_author = "kingsnakerrr"
     author_url = "https://github.com/kingsnakerrr"
     plugin_config_prefix = "smartmoviepushtest_"
@@ -1186,9 +1186,9 @@ class SmartMoviePushTest(_PluginBase):
         resolved: Optional[MediaInfo] = None
         try:
             tmdb_api = TmdbApi()
-            hits = tmdb_api.search_movies(title, year=year) if year.isdigit() else tmdb_api.search_movies(title)
+            hits = tmdb_api.search_movies(title, year=year) if year.isdigit() else tmdb_api.search_movies(title, year="")
             if not hits and year.isdigit():
-                hits = tmdb_api.search_movies(title)
+                hits = tmdb_api.search_movies(title, year="")
             norm_target = _normalize_douban_title(title)
             src_y = int(year) if year.isdigit() else 0
             best_id = None
@@ -1905,49 +1905,111 @@ class SmartMoviePushTest(_PluginBase):
             if row and str(row["douban_id"]) not in {str(r["douban_id"]) for r in rows_to_queue}:
                 rows_to_queue.append(row)
 
-        resolved_pairs: List[Tuple[Dict[str, Any], MediaInfo]] = []
+        pending_rows: List[Dict[str, Any]] = []
         for row in rows_to_queue:
             if row.get("in_emby"):
                 skipped_emby += 1
                 continue
+            pending_rows.append(row)
+
+        def _flush_pairs(pairs: List[Tuple[Dict[str, Any], MediaInfo]], insert_offset: int) -> Tuple[int, int, int]:
+            nonlocal blocked_miss_ids
+            if not pairs:
+                return 0, 0, 0
+            f_added, f_dup, f_nr = 0, 0, 0
+            ts_iso = datetime.now().isoformat(timespec="seconds")
+            with self._queue_lock:
+                queue = self._load_download_queue()
+                existing_ids = {str(q.get("tmdb_id")) for q in queue}
+                new_entries = []
+                for row, mi in pairs:
+                    tid = int(mi.tmdb_id)
+                    if str(tid) in existing_ids:
+                        f_dup += 1
+                        continue
+                    if str(tid) in blocked_miss_ids:
+                        f_nr += 1
+                        continue
+                    new_entries.append({
+                        "key": f"catalog:{tid}",
+                        "tmdb_id": tid,
+                        "douban_id": str(row.get("douban_id") or ""),
+                        "title": str(row.get("title") or mi.title or f"TMDB {tid}"),
+                        "year": str(row.get("year") or mi.year or ""),
+                        "poster": str(row.get("poster_url") or ""),
+                        "source": "catalog",
+                        "priority": priority,
+                        "status": "queued",
+                        "added_at": ts_iso,
+                        "created_at": ts_iso,
+                        "attempts": 0,
+                        "resource_misses": 0,
+                    })
+                    existing_ids.add(str(tid))
+                    f_added += 1
+                if new_entries:
+                    if priority:
+                        pos = min(insert_offset, len(queue))
+                        queue = queue[:pos] + new_entries + queue[pos:]
+                    else:
+                        queue = queue + new_entries
+                    self.save_data(self._download_queue_key, queue[:10000])
+            return f_added, f_dup, f_nr
+
+        if len(pending_rows) > 30:
+            def _bg_queue_worker(work_rows: List[Dict[str, Any]], pre_skipped_emby: int) -> None:
+                bg_added, bg_dup, bg_nr, bg_fail = 0, 0, 0, 0
+                batch: List[Tuple[Dict[str, Any], MediaInfo]] = []
+                insert_pos = 0
+                self._append_plugin_log(
+                    "豆瓣片库",
+                    f"大批量推送已转后台分批入队：待处理 {len(work_rows)} 部（跳过已入库 {pre_skipped_emby} 部），每映射 20 部实时写入候选队列",
+                )
+                for row in work_rows:
+                    try:
+                        mi = self._resolve_douban_to_mediainfo(self._catalog_row_to_mediainfo(row))
+                    except Exception:
+                        mi = None
+                    if not mi or not mi.tmdb_id:
+                        bg_fail += 1
+                        continue
+                    batch.append((row, mi))
+                    if len(batch) >= 20:
+                        a, d, nr = _flush_pairs(batch, insert_pos)
+                        bg_added += a
+                        bg_dup += d
+                        bg_nr += nr
+                        insert_pos += a
+                        batch = []
+                if batch:
+                    a, d, nr = _flush_pairs(batch, insert_pos)
+                    bg_added += a
+                    bg_dup += d
+                    bg_nr += nr
+                self._append_plugin_log(
+                    "豆瓣片库",
+                    f"后台大批量入队完成：已加入等候 {bg_added} 部，跳过已入库 {pre_skipped_emby} 部，已在队列 {bg_dup} 部，无资源名单 {bg_nr} 部，映射失败 {bg_fail} 部",
+                )
+
+            threading.Thread(
+                target=_bg_queue_worker,
+                args=(pending_rows, skipped_emby),
+                daemon=True,
+                name="SmartMoviePushCatalogQueue",
+            ).start()
+            msg = f"数量较多（{len(pending_rows)} 部），已转后台每 20 部实时分批入队，几秒内候选队列就会开始增长并下载"
+            if skipped_emby:
+                msg += f"（已跳过已入库 {skipped_emby} 部）"
+            return {"success": True, "message": msg, "data": {"queued_async": True, "pending": len(pending_rows), "skipped_emby": skipped_emby}}
+
+        resolved_pairs: List[Tuple[Dict[str, Any], MediaInfo]] = []
+        for row in pending_rows:
             mi = self._resolve_douban_to_mediainfo(self._catalog_row_to_mediainfo(row))
             if not mi or not mi.tmdb_id:
                 failed_map += 1
                 continue
             resolved_pairs.append((row, mi))
-
-        with self._queue_lock:
-            queue = self._load_download_queue()
-            existing_ids = {str(q.get("tmdb_id")) for q in queue}
-            new_entries = []
-            for row, mi in resolved_pairs:
-                tid = int(mi.tmdb_id)
-                if str(tid) in existing_ids:
-                    skipped_dup += 1
-                    continue
-                if str(tid) in blocked_miss_ids:
-                    skipped_no_resource += 1
-                    continue
-                new_entries.append({
-                    "key": f"catalog:{tid}",
-                    "tmdb_id": tid,
-                    "douban_id": str(row.get("douban_id") or ""),
-                    "title": str(row.get("title") or mi.title or f"TMDB {tid}"),
-                    "year": str(row.get("year") or mi.year or ""),
-                    "poster": str(row.get("poster_url") or ""),
-                    "source": "catalog",
-                    "priority": priority,
-                    "status": "queued",
-                    "added_at": now_iso,
-                    "created_at": now_iso,
-                    "attempts": 0,
-                    "resource_misses": 0,
-                })
-                existing_ids.add(str(tid))
-                added += 1
-            if new_entries:
-                queue = (new_entries + queue) if priority else (queue + new_entries)
-                self.save_data(self._download_queue_key, queue)
+        added, skipped_dup, skipped_no_resource = _flush_pairs(resolved_pairs, 0)
         if added:
             self._append_plugin_log("豆瓣片库", f"已将 {added} 部豆瓣电影{'插队优先' if priority else ''}加入等候下载队列")
         msg = f"已加入等候下载 {added} 部"
@@ -4534,7 +4596,7 @@ class SmartMoviePushTest(_PluginBase):
                     ordered = ([entry for entry in queue if entry.get("source") == "annual"]
                                + new_entries
                                + [entry for entry in queue if entry.get("source") != "annual"])
-                    self.save_data(self._download_queue_key, ordered[:2000])
+                    self.save_data(self._download_queue_key, ordered[:10000])
                 self._monthly_batch_job["message"] = (
                     f"已登记 {self._monthly_batch_job['queued']} 部；{duplicates} 部已在随机/年度等候队列，"
                     f"当前年度下载 {self._active_download_counts(active_torrents)[0]}/{self._annual_max_active_downloads}；首页开启年度推送后再搜索资源")
@@ -6294,7 +6356,7 @@ class SmartMoviePushTest(_PluginBase):
             "created_at": datetime.now().isoformat(timespec="seconds"),
             "attempts": 0,
         })
-        self.save_data(self._download_queue_key, queue[-2000:])
+        self.save_data(self._download_queue_key, queue[-10000:])
         logger.info(f"已加入顺序下载队列：{media.title_year}，当前等候 {len(queue)} 部")
         return True
 
