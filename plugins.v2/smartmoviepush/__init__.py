@@ -103,7 +103,7 @@ class SmartMoviePush(_PluginBase):
     plugin_name = "智能下载电影资源_惹咪之北"
     plugin_desc = "基于豆瓣榜单与全分类片库（免登录、防反爬），支持可拖动分组与评分/评价人数筛选，精准映射 TMDB/IMDb 后推送或自动下载。"
     plugin_icon = "Telegram_A.png"
-    plugin_version = "1.2.23"
+    plugin_version = "1.2.24"
     plugin_author = "kingsnakerrr"
     author_url = "https://github.com/kingsnakerrr"
     plugin_config_prefix = "smartmoviepush_"
@@ -1671,7 +1671,7 @@ class SmartMoviePush(_PluginBase):
                 target=self._run_catalog_sync_worker,
                 kwargs={"mode": "quick", "pages_per_tag": 8},
                 daemon=True,
-                name="SmartMoviePushTestCatalogQuick",
+                name="SmartMoviePushCatalogQuick",
             ).start()
         return {"success": True, "message": "已启动豆瓣榜单快速同步（约 15~30 秒完成）", "data": dict(self._catalog_sync_state)}
 
@@ -1859,7 +1859,7 @@ class SmartMoviePush(_PluginBase):
                     "pages_per_tag": 25,
                 },
                 daemon=True,
-                name="SmartMoviePushTestCatalogSync",
+                name="SmartMoviePushCatalogSync",
             ).start()
         return {"success": True, "message": f"已启动 {start_year}~{end_year} 豆瓣全量片库拉取任务", "data": dict(self._catalog_sync_state)}
 
@@ -1985,7 +1985,7 @@ class SmartMoviePush(_PluginBase):
                     "pages_per_tag": 25,
                 },
                 daemon=True,
-                name="SmartMoviePushTestCatalogRecent",
+                name="SmartMoviePushCatalogRecent",
             ).start()
         return {"success": True, "message": f"已启动近 {years} 年（{start_year}~{cur_year}）豆瓣片库更新与补漏", "data": dict(self._catalog_sync_state)}
 
@@ -2045,7 +2045,7 @@ class SmartMoviePush(_PluginBase):
         return [dict(r,status="interrupted") if r.get("status")=="running" and not r.get("durable") else r
                 for r in rows if isinstance(r,dict)] if isinstance(rows,list) else []
 
-    # Codex / SmartMoviePushTest annual-1 · 2026-12-20 · /opt/smartmoviepush-local/annual-1
+    # Codex / SmartMoviePush annual-1 · 2026-12-20 · /opt/smartmoviepush-local/annual-1
     # Host uses SQLite. Jobs, queue and progress live in the same plugindata transaction.
     def _annual_db(self):
         return sqlite3.connect((Path(settings.CONFIG_PATH)/"user.db").resolve().as_uri()+"?mode=rw",
@@ -2242,7 +2242,7 @@ class SmartMoviePush(_PluginBase):
 
     def _annual_loop(self,stop):
         import fcntl
-        logger.info("SmartMoviePushTest annual-1 / Codex 持久推送已启动")
+        logger.info("SmartMoviePush annual-1 / Codex 持久推送已启动")
         delay=1
         with open(Path(settings.CONFIG_PATH)/".smartmoviepush-annual.lock","a") as fd:
             while not stop.wait(delay):
@@ -5771,7 +5771,7 @@ class SmartMoviePush(_PluginBase):
                 target=self._subscribe_no_resource_worker,
                 args=(targets,),
                 daemon=True,
-                name="SmartMoviePushTestSubscribeWorker",
+                name="SmartMoviePushSubscribeWorker",
             ).start()
             return {
                 "success": True,
@@ -7869,7 +7869,7 @@ class SmartMoviePush(_PluginBase):
                         for raw_t in (
                             movie.get("Name"),
                             movie.get("OriginalTitle"),
-                            SmartMoviePushTest._extract_filename_title(movie.get("Path")),
+                            SmartMoviePush._extract_filename_title(movie.get("Path")),
                         ):
                             t_norm = " ".join(str(raw_t or "").casefold().split())
                             if t_norm:
