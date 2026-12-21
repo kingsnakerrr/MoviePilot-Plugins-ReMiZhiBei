@@ -257,4 +257,4 @@ def add_transfer_log(
             INSERT INTO transfer_logs(task_id, task_name, rel_path, file_size, channel, member_email, status, md5_verified, scrape_eid, message)
             VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """, (task_id, task_name, rel_path, int(file_size), channel, member_email, status, 1 if md5_verified else 0, scrape_eid, message[:400]))
-        con.execute("DELETE FROM transfer_logs WHERE id NOT IN (SELECT id FROM transfer_logs ORDER BY id DESC LIMIT 1000)")
+        con.execute("DELETE FROM transfer_logs WHERE id NOT IN (SELECT id FROM transfer_logs ORDER BY id DESC LIMIT 10000)")

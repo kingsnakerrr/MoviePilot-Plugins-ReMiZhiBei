@@ -276,6 +276,65 @@ def read_scrape_events(limit: int = 80) -> List[Dict[str, Any]]:
         return []
 
 
+def query_scrape_events(
+    page: int = 1,
+    page_size: int = 50,
+    q: str = "",
+    state: str = "",
+    today_only: bool = False,
+) -> Dict[str, Any]:
+    page = max(1, int(page or 1))
+    page_size = max(10, min(200, int(page_size or 50)))
+    empty = {"items": [], "total": 0, "all_total": 0, "today_count": 0, "page": page, "page_size": page_size, "pages": 1}
+    if not SCRAPE_QUEUE_DB.is_file():
+        return empty
+    lt = time.localtime()
+    today_ts = time.mktime((lt.tm_year, lt.tm_mon, lt.tm_mday, 0, 0, 0, lt.tm_wday, lt.tm_yday, lt.tm_isdst))
+    where = ["1=1"]
+    params: List[Any] = []
+    if q and q.strip():
+        kw = f"%{q.strip()}%"
+        where.append("(rel_path LIKE ? OR note LIKE ? OR CAST(COALESCE(yiyi_job_id, '') AS TEXT) LIKE ?)")
+        params.extend([kw, kw, kw])
+    if state and state.strip() and state.strip() != "all":
+        where.append("state = ?")
+        params.append(state.strip())
+    if today_only:
+        where.append("created_at >= ?")
+        params.append(today_ts)
+    w_sql = " AND ".join(where)
+    try:
+        with closing(sqlite3.connect(f"file:{SCRAPE_QUEUE_DB}?mode=ro", uri=True, timeout=5)) as con:
+            con.row_factory = sqlite3.Row
+            all_total = int(con.execute("SELECT COUNT(*) FROM scrape_events").fetchone()[0])
+            today_count = int(con.execute("SELECT COUNT(*) FROM scrape_events WHERE created_at >= ?", (today_ts,)).fetchone()[0])
+            total = int(con.execute(f"SELECT COUNT(*) FROM scrape_events WHERE {w_sql}", params).fetchone()[0])
+            pages = max(1, (total + page_size - 1) // page_size)
+            if page > pages:
+                page = pages
+            offset = (page - 1) * page_size
+            rows = con.execute(
+                f"SELECT * FROM scrape_events WHERE {w_sql} ORDER BY created_at DESC LIMIT ? OFFSET ?",
+                params + [page_size, offset],
+            ).fetchall()
+            items = []
+            for r in rows:
+                d = dict(r)
+                d["created_str"] = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(float(d.get("created_at") or 0)))
+                items.append(d)
+            return {
+                "items": items,
+                "total": total,
+                "all_total": all_total,
+                "today_count": today_count,
+                "page": page,
+                "page_size": page_size,
+                "pages": pages,
+            }
+    except Exception:
+        return empty
+
+
 def parse_age_seconds(age_str: str) -> float:
     s = (age_str or "30s").strip().lower()
     m = re.fullmatch(r"(\d+(?:\.\d+)?)\s*([smhd]?)", s)

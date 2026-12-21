@@ -24,6 +24,7 @@ from .db import (
 from .dwd_engine import (
     browse_drive_dirs,
     list_shared_drives,
+    query_scrape_events,
     read_scrape_events,
     read_yiyi_status,
     save_group_key,
@@ -32,7 +33,7 @@ from .dwd_engine import (
 from .runner import get_live_state, is_task_running, start_task, stop_task
 from .self_updater import apply_github_update, check_github_update
 
-PLUGIN_VERSION = "2.0.1"
+PLUGIN_VERSION = "2.0.2"
 
 init_db()
 
@@ -475,6 +476,76 @@ def api_logs(limit: int = Query(100)):
         "transfers": rows,
         "scrape_queue": read_scrape_events(80),
         "yiyi": read_yiyi_status(),
+    }
+
+
+@app.get("/api/logs/scrapes")
+def api_logs_scrapes(
+    page: int = Query(1),
+    page_size: int = Query(50),
+    q: str = Query(""),
+    state: str = Query("all"),
+    today_only: bool = Query(False),
+):
+    return query_scrape_events(page=page, page_size=page_size, q=q, state=state, today_only=today_only)
+
+
+@app.get("/api/logs/transfers")
+def api_logs_transfers(
+    page: int = Query(1),
+    page_size: int = Query(50),
+    q: str = Query(""),
+    status: str = Query("all"),
+    channel: str = Query("all"),
+    today_only: bool = Query(False),
+):
+    page = max(1, int(page or 1))
+    page_size = max(10, min(200, int(page_size or 50)))
+    today_prefix = time.strftime("%Y-%m-%d", time.localtime())
+    where = ["1=1"]
+    params = []
+    if q and q.strip():
+        kw = f"%{q.strip()}%"
+        where.append("(rel_path LIKE ? OR member_email LIKE ? OR task_name LIKE ? OR message LIKE ?)")
+        params.extend([kw, kw, kw, kw])
+    if status and status.strip() != "all":
+        where.append("status = ?")
+        params.append(status.strip())
+    if channel and channel.strip() != "all":
+        where.append("channel = ?")
+        params.append(channel.strip())
+    if today_only:
+        where.append("created_at >= ?")
+        params.append(today_prefix + " 00:00:00")
+    w_sql = " AND ".join(where)
+    with get_conn() as con:
+        all_row = con.execute("SELECT COUNT(*), COALESCE(SUM(CASE WHEN status='ok' THEN file_size ELSE 0 END), 0) FROM transfer_logs").fetchone()
+        today_row = con.execute(
+            "SELECT COUNT(*), COALESCE(SUM(CASE WHEN status='ok' THEN file_size ELSE 0 END), 0) FROM transfer_logs WHERE created_at >= ?",
+            (today_prefix + " 00:00:00",),
+        ).fetchone()
+        total = int(con.execute(f"SELECT COUNT(*) FROM transfer_logs WHERE {w_sql}", params).fetchone()[0])
+        pages = max(1, (total + page_size - 1) // page_size)
+        if page > pages:
+            page = pages
+        offset = (page - 1) * page_size
+        rows = [
+            dict(r)
+            for r in con.execute(
+                f"SELECT * FROM transfer_logs WHERE {w_sql} ORDER BY id DESC LIMIT ? OFFSET ?",
+                params + [page_size, offset],
+            ).fetchall()
+        ]
+    return {
+        "items": rows,
+        "total": total,
+        "all_total": int(all_row[0]),
+        "all_bytes": int(all_row[1]),
+        "today_count": int(today_row[0]),
+        "today_bytes": int(today_row[1]),
+        "page": page,
+        "page_size": page_size,
+        "pages": pages,
     }
 
 
