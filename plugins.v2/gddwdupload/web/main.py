@@ -32,7 +32,7 @@ from .dwd_engine import (
 from .runner import get_live_state, is_task_running, start_task, stop_task
 from .self_updater import apply_github_update, check_github_update
 
-PLUGIN_VERSION = "2.0.0"
+PLUGIN_VERSION = "2.0.1"
 
 init_db()
 

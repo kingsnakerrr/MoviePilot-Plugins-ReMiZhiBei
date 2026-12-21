@@ -162,37 +162,36 @@ def _yiyi_channel_available(yiyi_status: Optional[Dict[str, Any]], mount_path: s
 
 
 def _run_task_worker(task_id: int) -> None:
-    stop_ev = _STOP_EVENTS[task_id]
-    task = get_task(task_id)
-    if not task:
-        return
-    tname = task["name"]
-    local_path = task["local_path"]
-    min_age_sec = parse_age_seconds(task.get("min_age") or "30s")
-    mode = task.get("mode") or "move"
-    channel_mode = task.get("channel_mode") or "dwd_first"
-    group_id = task.get("group_id")
-    max_workers = max(1, min(16, int(task.get("transfers") or 3)))
-
-    _set_live(
-        task_id,
-        task_id=task_id,
-        name=tname,
-        state="scanning",
-        current_file="",
-        speed="",
-        progress="",
-        channel="",
-        member="",
-        active_files={},
-        active_count=0,
-        max_workers=max_workers,
-        done_count=0,
-        total_count=0,
-    )
-    _update_task_db(task_id, "running", "正在扫描本地待上传文件...")
-
     try:
+        stop_ev = _STOP_EVENTS[task_id]
+        task = get_task(task_id)
+        if not task:
+            return
+        tname = task["name"]
+        local_path = task["local_path"]
+        min_age_sec = parse_age_seconds(task.get("min_age") or "30s")
+        mode = task.get("mode") or "move"
+        channel_mode = task.get("channel_mode") or "dwd_first"
+        group_id = task.get("group_id")
+        max_workers = max(1, min(16, int(task.get("transfers") or 3)))
+
+        _set_live(
+            task_id,
+            name=tname,
+            state="scanning",
+            current_file="",
+            speed="",
+            progress="",
+            channel="",
+            member="",
+            active_files={},
+            active_count=0,
+            max_workers=max_workers,
+            done_count=0,
+            total_count=0,
+        )
+        _update_task_db(task_id, "running", "正在扫描本地待上传文件...")
+
         files = _scan_eligible_files(local_path, min_age_sec)
         if not files:
             _update_task_db(task_id, "idle", "本地目录暂无待上传文件")
@@ -258,7 +257,7 @@ def _run_task_worker(task_id: int) -> None:
                             tried_members.add(member["id"])
                             email = member["email"]
                             try:
-                                _set_file_live(task_id, rel, {"channel": "DWD", "member": email, "speed": "", "progress": "0%", "state": "uploading"})
+                                _set_file_live(task_id, rel, {"channel": "DWD", "member": email, "size": size, "task_id": task_id, "task_name": tname, "speed": "启动中", "progress": "0%", "state": "uploading"})
                                 _update_task_db(task_id, "running", f"[并发 {max_workers} · DWD {email}] 上传中: {os.path.basename(rel)}")
 
                                 def _cb(sp: str, pc: str, _rel=rel):
@@ -339,7 +338,7 @@ def _run_task_worker(task_id: int) -> None:
                         if not _yiyi_channel_available(yiyi_status, mount_path):
                             last_err = "YiYi 上传池当前无可用账号或挂载目录不可用"
                             continue
-                        _set_file_live(task_id, rel, {"channel": "YiYi", "member": "YiYi原生池", "speed": "", "progress": "0%", "state": "uploading"})
+                        _set_file_live(task_id, rel, {"channel": "YiYi", "member": "YiYi原生池", "size": size, "task_id": task_id, "task_name": tname, "speed": "启动中", "progress": "0%", "state": "uploading"})
                         _update_task_db(task_id, "running", f"[YiYi 原生] 交接中: {os.path.basename(rel)}")
 
                         def _cb_y(sp: str, pc: str, _rel=rel):

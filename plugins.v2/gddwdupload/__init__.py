@@ -20,7 +20,7 @@ class GdDwdUpload(_PluginBase):
     plugin_name = "DWD群组上传_惹咪之北"
     plugin_desc = "Google Drive 域级委派(DWD)群组上传 + YiYiMedia 原生双通道联动与增量刮削控制台（仅限 MP 插件页免密直达）。"
     plugin_icon = "https://rclone.org/img/rclone-32x32.png"
-    plugin_version = "2.0.0"
+    plugin_version = "2.0.1"
     plugin_author = "kingsnakerrr"
     author_url = "https://github.com/kingsnakerrr/MoviePilot-Plugins-ReMiZhiBei"
     plugin_config_prefix = "gddwdupload_"
@@ -246,20 +246,7 @@ class GdDwdUpload(_PluginBase):
         is_alive = bool(self._thread and self._thread.is_alive())
         ticket = self._make_sso_ticket() if self._enabled else ""
         proxy_url = f"/api/v1/plugin/GdDwdUpload/ui?sso={ticket}" if ticket else "#"
-        buttons = [
-            {
-                "component": "VBtn",
-                "props": {
-                    "color": "primary",
-                    "href": proxy_url,
-                    "target": "_blank",
-                    "disabled": not (self._enabled and is_alive),
-                    "prepend-icon": "mdi-open-in-new",
-                    "class": "mr-3",
-                },
-                "text": "打开 DWD 群组上传控制台（免密直达）",
-            }
-        ]
+        buttons = []
         if self._enabled and is_alive and self._web_host:
             host_clean = self._web_host.replace("http://", "").replace("https://", "")
             direct_url = f"http://{host_clean}:{self._web_port}/?sso={ticket}"
@@ -267,15 +254,29 @@ class GdDwdUpload(_PluginBase):
                 {
                     "component": "VBtn",
                     "props": {
-                        "color": "secondary",
-                        "variant": "tonal",
+                        "color": "primary",
                         "href": direct_url,
                         "target": "_blank",
-                        "prepend-icon": "mdi-lan-connect",
+                        "prepend-icon": "mdi-open-in-new",
+                        "class": "mr-3",
                     },
-                    "text": f"独立端口直连（:{self._web_port}，免密）",
+                    "text": f"打开独立控制台（:{self._web_port} 端口，无密码免密直达）",
                 }
             )
+        buttons.append(
+            {
+                "component": "VBtn",
+                "props": {
+                    "color": "secondary" if (self._enabled and is_alive and self._web_host) else "primary",
+                    "variant": "tonal" if (self._enabled and is_alive and self._web_host) else "flat",
+                    "href": proxy_url,
+                    "target": "_blank",
+                    "disabled": not (self._enabled and is_alive),
+                    "prepend-icon": "mdi-web",
+                },
+                "text": "备用入口（MP 代理免密）" if (self._enabled and is_alive and self._web_host) else "打开 DWD 群组上传控制台（免密直达）",
+            }
+        )
 
         return [
             {
