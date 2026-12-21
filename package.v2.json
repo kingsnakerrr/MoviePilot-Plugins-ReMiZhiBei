@@ -1,13 +1,14 @@
 {
   "SmartMoviePush": {
     "name": "智能下载电影资源_惹咪之北",
-    "description": "基于本地豆瓣电影片库与宽屏海报墙，自动比对 Emby/YiYi 去重并按分组/年份智能筛选 PT 高分电影自动下载，内置馒头自适应防限流、硬盘保护与一键升级（兼容 MP v2/v3）。",
-    "version": "1.2.22",
+    "description": "基于本地豆瓣电影片库与年度榜单，自动比对 Emby/YiYi 去重并智能筛选 PT 高分电影自动下载；支持海报实时状态角标、年度榜单地区/类型/排除地区筛选、馒头自适应防限流、硬盘保护与 GitHub 一键更新。",
+    "version": "1.2.23",
     "icon": "https://raw.githubusercontent.com/jxxghp/MoviePilot-Plugins/main/icons/Telegram_A.png",
     "author": "kingsnakerrr",
     "level": 1,
     "system_version": ">=2.5.7",
     "history": {
+      "v1.2.23": "删除冗余「按年下载」标签页（精简为4页并清理29MB旧库与脏年份）；修复电影片库「仅看无资源」假筛选 Bug；电影片库海报墙与年度榜单新增下载中/排队中/无资源/不再推实时状态角标，全选未入库自动跳过已在队列或下载中的影片；年度榜单新增地区、类型、过滤排除地区筛选并修正仅看未入库计数显示。",
       "v1.2.22": "全面合并豆瓣片库正式版（2.8万+本地豆瓣片库、分组规则与排除国家、宽屏MP风格海报墙）；修复无资源与未命中列表 2000 条截断（扩容至 50000）；放宽 IMDb/跨年蓝光正片年份预检容差（±2/±3年）；新增 PTCoordinator 馒头频控自适应动态退避；新增每 15 分钟豆瓣片库 TMDB 映射后台低速补全；静默处理 TG 过期旧消息撤回 400 告警。",
       "v1.0.12": "修复5个问题：统一24h额度恢复时间计算、单部TMDB识别失败跳过不再终止整轮、保留同名/译名冲突真实拦截原因不再误标无资源、修复删除等候任务并发锁、去除失败记录重复读库；24h额度恢复并实测馒头可用后自动重新开启定时推送并发送TG通知。",
       "v1.0.11": "取消单轮8分钟硬时间限制（由每轮搜索上限与24h总上限精确控制）；PT搜索间隔优化为25秒；修复24h额度恢复自动实测与TG恢复通知。",
@@ -56,15 +57,28 @@
     },
     "v3": true
   },
+  "GdDwdUpload": {
+    "name": "DWD群组上传_惹咪之北",
+    "description": "Google Drive 域级委派(DWD)多成员自动轮换上传 + YiYiMedia 原生上传池双通道联动与增量刮削控制台；支持两级并发控制、MD5核验、仅限MP插件页免密直达与一键更新。",
+    "version": "2.0.0",
+    "icon": "https://rclone.org/img/rclone-32x32.png",
+    "author": "kingsnakerrr",
+    "level": 1,
+    "system_version": ">=2.5.7",
+    "history": {
+      "v2.0.0": "全新推倒重做纯净版：彻底移除普通 SA 池与零散宿主机补丁；新增 DWD 委派群组管理与 24h 滚动额度轮换、YiYiMedia 原生上传池实时状态联动与单文件增量刮削、两级并发控制（全局默认 5 任务 + 单任务多文件并发）、MD5 核验防丢片、仅限 MP 插件页免密直达（拒绝外部直连 403）与 GitHub 一键更新。"
+    }
+  },
   "SmartTVPush": {
     "name": "智能下载电视剧资源_惹咪之北",
     "description": "独立的电视剧随机、按年和日本动漫发现、手动推荐与自动下载插件。",
-    "version": "0.3.14",
+    "version": "0.3.15",
     "icon": "https://raw.githubusercontent.com/jxxghp/MoviePilot-Plugins/main/icons/Telegram_A.png",
     "author": "kingsnakerrr",
     "level": 1,
     "system_version": ">=2.5.7",
     "history": {
+      "v0.3.15": "新增 GitHub 一键检查与更新功能（点击顶部版本号即可检查最新版本并一键升级）。",
       "v0.3.14": "修复动漫目录同步遇到 TMDB 404 失效条目反复卡死游标；动漫/剧集整季核验自动忽略 NCOP/NCED/PV/CM/Menu/Extras 等标准特典花絮，不再误杀 BDRip 整季包；PT 搜索优先按 IMDb ID 精确检索；硬盘保护仅暂停本插件未完成种子并在恢复线自动恢复；PT 协调器改用无锁等待避免与电影插件互相锁库；放宽 Emby 连接超时。",
       "v0.3.13": "接入跨插件 PT 请求协调器，与电影插件共享站点请求节拍与限流冷却状态。",
       "v0.3.12": "修复年份被误读为集数范围；缺集和更新中仅下载单集；实时按 TMDB ID 查库并在提交前再次去重；新增电视剧/动漫缺集列表，扩充欧美韩国动画。",
@@ -99,12 +113,13 @@
   "RcloneManager": {
     "name": "Rclone Manager 控制台",
     "description": "监控独立 Rclone Manager 的实时传输，并启动、停止或跳转原管理界面。",
-    "version": "0.3.5",
+    "version": "0.3.6",
     "icon": "https://rclone.org/img/rclone-32x32.png",
     "author": "kingsnakerrr",
     "level": 1,
     "system_version": ">=2.5.7",
     "history": {
+      "v0.3.6": "新增 GitHub 一键检查与更新功能（点击顶部版本号即可检查最新版本并一键升级）。",
       "v0.3.5": "修复任务在未开启总开关但手动/监听运行中时被误显为已停用的问题（优先显示运行中与异常状态）；支持自定义网页地址用于后端状态查询。",
       "v0.3.4": "联动独立管理器的新错误记录：已确认的 OOM 与原因未确认的强制终止分开显示；其他传输错误显示简短原因，详情仍在原管理器日志中。",
       "v0.3.3": "公开发布控制台，自动使用当前主机链接；实时传输弹窗可选 20/50/100/1000 条，任务状态显示中文和简短错误提示。",
@@ -117,12 +132,13 @@
   "EmbyNotifier": {
     "name": "Emby 入库通知",
     "description": "查看独立 Emby Telegram 通知服务状态、任务统计与最近 Webhook 记录，并一键进入管理控制台。",
-    "version": "1.1.0",
+    "version": "1.1.1",
     "icon": "https://raw.githubusercontent.com/jxxghp/MoviePilot-Plugins/main/icons/Emby_A.png",
     "author": "kingsnakerrr",
     "level": 1,
     "system_version": ">=2.5.7",
     "history": {
+      "v1.1.1": "新增 GitHub 一键检查与更新功能（插件页内一键拉取 GitHub 最新版代码）。",
       "v1.1.0": "移除硬编码主机名，支持自定义控制台地址、内部健康检查地址和数据库路径；增加启用开关；本机探测自动绕过代理并兼容 302/303/401/403；修复 SQLite 连接泄漏并展示最近一次 Webhook 推送记录。",
       "v1.0.1": "初始版本：在 MoviePilot 插件页展示同机 Emby Telegram 通知服务状态与控制台入口。"
     },
@@ -132,13 +148,14 @@
     "name": "智能下载电影资源_惹咪之北_测试",
     "description": "基于豆瓣榜单与全分类片库（免登录、防反爬），支持可拖动分组与评分/评价人数筛选，精准映射 TMDB/IMDb 后推送或自动下载。",
     "labels": "推荐,电影,下载,豆瓣",
-    "version": "1.2.21",
+    "version": "1.2.23",
     "icon": "https://raw.githubusercontent.com/jxxghp/MoviePilot-Plugins/main/icons/Telegram_A.png",
     "author": "kingsnakerrr",
     "level": 1,
     "v2": true,
     "v3": true,
     "history": {
+      "v1.2.23": "同步正式版 v1.2.23：删除冗余「按年下载」标签页；修复「仅看无资源」筛选；新增海报实时状态角标；年度榜单新增地区/类型/排除地区筛选与计数修正。",
       "v1.2.21": "年度榜「推送记录」改为独立弹窗展示，并在「插队优先下载」按钮右侧新增「📋 推送记录」按钮，页面更清爽",
       "v1.2.20": "年度榜新增「推送历史记录表」（持久化保存每次推送的时间、来源、年份区间、Top排名上限、最低评论数、榜单/筛选条件、推了多少部与实际入队/跳过统计，支持单条删除与清空）",
       "v1.2.19": "豆瓣片库/年度榜大批量推送（>30部）改为后台每20部实时分批入队，秒响应不超时；修复 TmdbApi.search_movies 缺少 year 参数报错；等候队列上限由2000提升至10000",

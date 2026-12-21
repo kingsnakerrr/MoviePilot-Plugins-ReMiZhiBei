@@ -32,7 +32,7 @@ class RcloneManager(_PluginBase):
     plugin_name = "Rclone Manager 控制台"
     plugin_desc = "独立 Rclone Manager 的运行开关、实时传输监控与原站跳转。"
     plugin_icon = "https://rclone.org/img/rclone-32x32.png"
-    plugin_version = "0.3.5"
+    plugin_version = "0.3.6"
     plugin_author = "kingsnakerrr"
     plugin_config_prefix = "rclonemanager_"
     plugin_order = 70
@@ -65,6 +65,8 @@ class RcloneManager(_PluginBase):
         return [
             {"path": "/state", "endpoint": self._api_state, "methods": ["POST"], "auth": "bear"},
             {"path": "/control", "endpoint": self._api_control, "methods": ["POST"], "auth": "bear"},
+            {"path": "/update/check", "endpoint": self._api_update_check, "methods": ["POST"], "auth": "bear"},
+            {"path": "/update/apply", "endpoint": self._api_update_apply, "methods": ["POST"], "auth": "bear"},
         ]
 
     @staticmethod
@@ -196,3 +198,20 @@ class RcloneManager(_PluginBase):
             return {"success": True, "message": "Rclone Manager 已启动" if action == "start" else "Rclone Manager 已停止"}
         except Exception as exc:
             return {"success": False, "message": f"操作失败：{type(exc).__name__}: {exc}"}
+
+
+    def _api_update_check(self) -> dict:
+        from .self_updater import check_github_update
+        try:
+            return {"success": True, "data": check_github_update("RcloneManager", self.plugin_version)}
+        except Exception as e:
+            return {"success": False, "message": f"检查更新失败：{e}"}
+
+    def _api_update_apply(self) -> dict:
+        from .self_updater import apply_github_update
+        import os
+        try:
+            res = apply_github_update("rclonemanager", os.path.dirname(os.path.abspath(__file__)))
+            return {"success": True, **res}
+        except Exception as e:
+            return {"success": False, "message": f"更新失败：{e}"}

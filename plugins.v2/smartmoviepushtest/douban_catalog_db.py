@@ -383,6 +383,24 @@ class DoubanCatalogDB:
             row = conn.execute("SELECT * FROM douban_movies WHERE tmdb_id = ?", (int(tmdb_id),)).fetchone()
             return dict(row) if row else None
 
+
+    def list_unmapped_movies(self, limit: int = 40) -> List[Dict[str, Any]]:
+        """返回尚未映射 TMDB ID 的高优先级豆瓣电影（优先已入库与高热度/高分片）。"""
+        with self._lock:
+            conn = self._connect()
+            try:
+                rows = conn.execute(
+                    "SELECT douban_id, title, original_title, year, douban_score, douban_votes "
+                    "FROM douban_movies "
+                    "WHERE (tmdb_id IS NULL OR tmdb_id = 0) AND title != '' "
+                    "ORDER BY in_emby DESC, douban_votes DESC, douban_score DESC "
+                    "LIMIT ?",
+                    (max(1, min(int(limit or 40), 200)),),
+                ).fetchall()
+                return [dict(r) for r in rows]
+            finally:
+                conn.close()
+
     def get_stats(self) -> Dict[str, Any]:
         with self._connect() as conn:
             row = conn.execute(
@@ -496,9 +514,25 @@ class DoubanCatalogDB:
         sort: str = "votes_desc",
         page: int = 1,
         page_size: int = 48,
+        only_douban_ids: Optional[List[str]] = None,
+        only_tmdb_ids: Optional[List[int]] = None,
     ) -> Dict[str, Any]:
         where: List[str] = ["1=1"]
         params: List[Any] = []
+
+        if only_douban_ids is not None or only_tmdb_ids is not None:
+            d_ids = [str(x).strip() for x in (only_douban_ids or []) if str(x).strip()]
+            t_ids = [int(x) for x in (only_tmdb_ids or []) if str(x).strip().isdigit()]
+            if not d_ids and not t_ids:
+                return {"items": [], "total": 0, "page": 1, "page_size": int(page_size or 48), "pages": 1}
+            id_parts: List[str] = []
+            if d_ids:
+                id_parts.append(f"douban_id IN ({','.join('?' for _ in d_ids)})")
+                params.extend(d_ids)
+            if t_ids:
+                id_parts.append(f"tmdb_id IN ({','.join('?' for _ in t_ids)})")
+                params.extend(t_ids)
+            where.append(f"({' OR '.join(id_parts)})")
 
         if year:
             where.append("year = ?")
@@ -578,8 +612,11 @@ class DoubanCatalogDB:
         sort: str = "score_desc",
         min_votes: int = 10000,
         unowned_only: bool = False,
+        country: str = "",
+        genre: str = "",
+        excluded_countries: Optional[List[str]] = None,
     ) -> Dict[str, Any]:
-        """按年份区间查询豆瓣年度电影榜单（每年 Top N，支持高分榜/热度榜与仅看未入库）。"""
+        """按年份区间查询豆瓣年度电影榜单（每年 Top N，支持地区/类型/排除地区/高分榜/热度榜与仅看未入库）。"""
         y_from = max(1900, min(2100, int(year_from or 2025)))
         y_to = max(y_from, min(2100, int(year_to or y_from)))
         limit_per_year = max(10, min(1000, int(top_n or 50)))
@@ -598,10 +635,32 @@ class DoubanCatalogDB:
                 if mv > 0:
                     where.append("douban_votes >= ?")
                     params.append(mv)
+                if country:
+                    c_clean = str(country).strip()
+                    expanded = COUNTRY_GROUP_MAP.get(c_clean)
+                    if expanded:
+                        where.append(f"({' OR '.join('countries LIKE ?' for _ in expanded)})")
+                        params.extend(f"%{c}%" for c in expanded)
+                    else:
+                        where.append("countries LIKE ?")
+                        params.append(f"%{c_clean}%")
+                if genre:
+                    where.append("genres LIKE ?")
+                    params.append(f"%{str(genre).strip()}%")
+                if excluded_countries:
+                    for ec in excluded_countries:
+                        ec_clean = str(ec).strip()
+                        if not ec_clean:
+                            continue
+                        exp_ec = COUNTRY_GROUP_MAP.get(ec_clean) or [ec_clean]
+                        for sub_c in exp_ec:
+                            where.append("(countries IS NULL OR countries NOT LIKE ?)")
+                            params.append(f"%{sub_c}%")
                 rows = conn.execute(
                     f"SELECT * FROM douban_movies WHERE {' AND '.join(where)} ORDER BY {order_sql} LIMIT ?",
                     params + [limit_per_year],
                 ).fetchall()
+                raw_top_count = len(rows)
                 items = []
                 for idx, r in enumerate(rows, 1):
                     if unowned_only and int(r["in_emby"] or 0) == 1:
@@ -615,7 +674,12 @@ class DoubanCatalogDB:
                     d["overview"] = d.get("card_subtitle", "")
                     items.append(d)
                 if items:
-                    years_out.append({"year": yr, "count": len(items), "items": items})
+                    years_out.append({
+                        "year": yr,
+                        "count": len(items),
+                        "raw_top_count": raw_top_count,
+                        "items": items,
+                    })
                     total_items += len(items)
         return {
             "year_from": y_from,

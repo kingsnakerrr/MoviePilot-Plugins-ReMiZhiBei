@@ -1,5 +1,5 @@
 import { importShared } from './__federation_fn_import-JrT3xvdd.js';
-import Page from './__federation_expose_Page-8SrlJ1rL.js';
+import Page from './__federation_expose_Page-frX8BOAe.js';
 
 true&&(function polyfill() {
   const relList = document.createElement("link").relList;
@@ -40,5 +40,4 @@ true&&(function polyfill() {
 }());
 
 const {createApp} = await importShared('vue');
-
 createApp(Page).mount('#app');

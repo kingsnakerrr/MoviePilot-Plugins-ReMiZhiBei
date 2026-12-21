@@ -1,4 +1,4 @@
-"""本地豆瓣电影片库 SQLite 管理模块（专供 SmartMoviePush 使用）。
+"""本地豆瓣电影片库 SQLite 管理模块（专供 SmartMoviePushTest 使用）。
 
 完全独立于 TMDB 片库，直接以豆瓣电影条目（douban_id）为主键，
 存储豆瓣评分（rating.value）、评价人数（rating.count）、豆瓣类型、豆瓣地区、
@@ -139,7 +139,7 @@ def parse_douban_item(item: Dict[str, Any], default_genre: str = "", default_cou
 class DoubanCatalogDB:
     """豆瓣本地电影片库 SQLite 管理器。"""
 
-    def __init__(self, db_path: str = "/config/smartmoviepush_douban.db"):
+    def __init__(self, db_path: str = "/config/smartmoviepush_douban_test.db"):
         self.db_path = db_path
         self._lock = threading.Lock()
         parent = os.path.dirname(db_path)
@@ -514,9 +514,25 @@ class DoubanCatalogDB:
         sort: str = "votes_desc",
         page: int = 1,
         page_size: int = 48,
+        only_douban_ids: Optional[List[str]] = None,
+        only_tmdb_ids: Optional[List[int]] = None,
     ) -> Dict[str, Any]:
         where: List[str] = ["1=1"]
         params: List[Any] = []
+
+        if only_douban_ids is not None or only_tmdb_ids is not None:
+            d_ids = [str(x).strip() for x in (only_douban_ids or []) if str(x).strip()]
+            t_ids = [int(x) for x in (only_tmdb_ids or []) if str(x).strip().isdigit()]
+            if not d_ids and not t_ids:
+                return {"items": [], "total": 0, "page": 1, "page_size": int(page_size or 48), "pages": 1}
+            id_parts: List[str] = []
+            if d_ids:
+                id_parts.append(f"douban_id IN ({','.join('?' for _ in d_ids)})")
+                params.extend(d_ids)
+            if t_ids:
+                id_parts.append(f"tmdb_id IN ({','.join('?' for _ in t_ids)})")
+                params.extend(t_ids)
+            where.append(f"({' OR '.join(id_parts)})")
 
         if year:
             where.append("year = ?")
@@ -596,8 +612,11 @@ class DoubanCatalogDB:
         sort: str = "score_desc",
         min_votes: int = 10000,
         unowned_only: bool = False,
+        country: str = "",
+        genre: str = "",
+        excluded_countries: Optional[List[str]] = None,
     ) -> Dict[str, Any]:
-        """按年份区间查询豆瓣年度电影榜单（每年 Top N，支持高分榜/热度榜与仅看未入库）。"""
+        """按年份区间查询豆瓣年度电影榜单（每年 Top N，支持地区/类型/排除地区/高分榜/热度榜与仅看未入库）。"""
         y_from = max(1900, min(2100, int(year_from or 2025)))
         y_to = max(y_from, min(2100, int(year_to or y_from)))
         limit_per_year = max(10, min(1000, int(top_n or 50)))
@@ -616,10 +635,32 @@ class DoubanCatalogDB:
                 if mv > 0:
                     where.append("douban_votes >= ?")
                     params.append(mv)
+                if country:
+                    c_clean = str(country).strip()
+                    expanded = COUNTRY_GROUP_MAP.get(c_clean)
+                    if expanded:
+                        where.append(f"({' OR '.join('countries LIKE ?' for _ in expanded)})")
+                        params.extend(f"%{c}%" for c in expanded)
+                    else:
+                        where.append("countries LIKE ?")
+                        params.append(f"%{c_clean}%")
+                if genre:
+                    where.append("genres LIKE ?")
+                    params.append(f"%{str(genre).strip()}%")
+                if excluded_countries:
+                    for ec in excluded_countries:
+                        ec_clean = str(ec).strip()
+                        if not ec_clean:
+                            continue
+                        exp_ec = COUNTRY_GROUP_MAP.get(ec_clean) or [ec_clean]
+                        for sub_c in exp_ec:
+                            where.append("(countries IS NULL OR countries NOT LIKE ?)")
+                            params.append(f"%{sub_c}%")
                 rows = conn.execute(
                     f"SELECT * FROM douban_movies WHERE {' AND '.join(where)} ORDER BY {order_sql} LIMIT ?",
                     params + [limit_per_year],
                 ).fetchall()
+                raw_top_count = len(rows)
                 items = []
                 for idx, r in enumerate(rows, 1):
                     if unowned_only and int(r["in_emby"] or 0) == 1:
@@ -633,7 +674,12 @@ class DoubanCatalogDB:
                     d["overview"] = d.get("card_subtitle", "")
                     items.append(d)
                 if items:
-                    years_out.append({"year": yr, "count": len(items), "items": items})
+                    years_out.append({
+                        "year": yr,
+                        "count": len(items),
+                        "raw_top_count": raw_top_count,
+                        "items": items,
+                    })
                     total_items += len(items)
         return {
             "year_from": y_from,
@@ -690,7 +736,7 @@ class DoubanCatalogDB:
     def backup_to(self, backup_dir: str = "/config/backups") -> str:
         os.makedirs(backup_dir, exist_ok=True)
         ts = datetime.now().strftime("%Y%m%d_%H%M%S")
-        dst = os.path.join(backup_dir, f"smartmoviepush_douban_{ts}.db")
+        dst = os.path.join(backup_dir, f"smartmoviepush_douban_test_{ts}.db")
         with self._lock:
             shutil.copy2(self.db_path, dst)
         return dst

@@ -103,7 +103,7 @@ class SmartMoviePush(_PluginBase):
     plugin_name = "智能下载电影资源_惹咪之北"
     plugin_desc = "基于豆瓣榜单与全分类片库（免登录、防反爬），支持可拖动分组与评分/评价人数筛选，精准映射 TMDB/IMDb 后推送或自动下载。"
     plugin_icon = "Telegram_A.png"
-    plugin_version = "1.2.22"
+    plugin_version = "1.2.23"
     plugin_author = "kingsnakerrr"
     author_url = "https://github.com/kingsnakerrr"
     plugin_config_prefix = "smartmoviepush_"
@@ -1671,21 +1671,112 @@ class SmartMoviePush(_PluginBase):
                 target=self._run_catalog_sync_worker,
                 kwargs={"mode": "quick", "pages_per_tag": 8},
                 daemon=True,
-                name="SmartMoviePushCatalogQuick",
+                name="SmartMoviePushTestCatalogQuick",
             ).start()
         return {"success": True, "message": "已启动豆瓣榜单快速同步（约 15~30 秒完成）", "data": dict(self._catalog_sync_state)}
+
+    def _annotate_catalog_items_status(self, items: List[Dict[str, Any]]) -> None:
+        """为豆瓣片库/年度榜单海报标注实时状态：emby / downloading / queued / no_resource / suppressed / available。"""
+        if not items:
+            return
+        dl_tmdbs, dl_titles = set(), set()
+        try:
+            _, active_rows = self._active_download_snapshot()
+            for r in active_rows or []:
+                tid = str(r.get("tmdb_id") or "").strip()
+                if tid.isdigit():
+                    dl_tmdbs.add(tid)
+                t = str(r.get("title") or "").strip().lower()
+                if t:
+                    dl_titles.add(t)
+        except Exception:
+            pass
+
+        q_doubans, q_tmdbs = set(), set()
+        try:
+            for r in self._load_download_queue() or []:
+                did = str(r.get("douban_id") or "").strip()
+                if did:
+                    q_doubans.add(did)
+                tid = str(r.get("tmdb_id") or "").strip()
+                if tid.isdigit():
+                    q_tmdbs.add(tid)
+        except Exception:
+            pass
+
+        nr_doubans, nr_tmdbs = set(), set()
+        try:
+            for r in self._load_no_resource() or []:
+                did = str(r.get("douban_id") or "").strip()
+                if did:
+                    nr_doubans.add(did)
+                tid = str(r.get("tmdb_id") or "").strip()
+                if tid.isdigit():
+                    nr_tmdbs.add(tid)
+                key = str(r.get("key") or "")
+                if key.startswith("tmdb:") and key[5:].isdigit():
+                    nr_tmdbs.add(key[5:])
+                elif key.startswith("douban:") and key[7:].isdigit():
+                    nr_doubans.add(key[7:])
+        except Exception:
+            pass
+
+        sup_tmdbs = set()
+        try:
+            for k in (self._load_suppressed() or {}).keys():
+                ks = str(k)
+                if ks.startswith("tmdb:") and ks[5:].isdigit():
+                    sup_tmdbs.add(ks[5:])
+        except Exception:
+            pass
+
+        for item in items:
+            did = str(item.get("douban_id") or "").strip()
+            tid = str(item.get("tmdb_id") or "").strip()
+            title_l = str(item.get("title") or "").strip().lower()
+            if int(item.get("in_emby") or 0) == 1:
+                item["live_status"] = "emby"
+            elif (tid and tid in dl_tmdbs) or (title_l and title_l in dl_titles):
+                item["live_status"] = "downloading"
+            elif (did and did in q_doubans) or (tid and tid in q_tmdbs):
+                item["live_status"] = "queued"
+            elif (did and did in nr_doubans) or (tid and tid in nr_tmdbs):
+                item["live_status"] = "no_resource"
+            elif tid and tid in sup_tmdbs:
+                item["live_status"] = "suppressed"
+            else:
+                item["live_status"] = "available"
 
     def _api_catalog_query(self, payload: dict) -> dict:
         db = self._get_catalog_db()
         in_emby_raw = payload.get("in_emby")
         emby_filter = str(payload.get("emby_filter") or "").strip().lower()
         in_emby = None
+        only_douban_ids = None
+        only_tmdb_ids = None
         if in_emby_raw in (0, 1, "0", "1"):
             in_emby = int(in_emby_raw)
         elif emby_filter == "in_emby":
             in_emby = 1
-        elif emby_filter in ("not_in_emby", "no_resource"):
+        elif emby_filter == "not_in_emby":
             in_emby = 0
+        elif emby_filter == "no_resource":
+            in_emby = 0
+            nr_d, nr_t = [], []
+            for r in self._load_no_resource() or []:
+                did = str(r.get("douban_id") or "").strip()
+                if did.isdigit():
+                    nr_d.append(did)
+                tid = str(r.get("tmdb_id") or "").strip()
+                if tid.isdigit():
+                    nr_t.append(int(tid))
+                key = str(r.get("key") or "")
+                if key.startswith("tmdb:") and key[5:].isdigit():
+                    nr_t.append(int(key[5:]))
+                elif key.startswith("douban:") and key[7:].isdigit():
+                    nr_d.append(key[7:])
+            only_douban_ids = list(dict.fromkeys(nr_d))
+            only_tmdb_ids = list(dict.fromkeys(nr_t))
         country = str(payload.get("country") or "").strip()
         if country.upper() in ("ALL", "全部", "全部地区"):
             country = ""
@@ -1708,6 +1799,8 @@ class SmartMoviePush(_PluginBase):
             sort=sort,
             page=int(payload.get("page") or 1),
             page_size=int(payload.get("page_size") or 48),
+            only_douban_ids=only_douban_ids,
+            only_tmdb_ids=only_tmdb_ids,
         )
         for item in data["items"]:
             item["vote_average"] = item.get("douban_score", 0.0)
@@ -1715,6 +1808,7 @@ class SmartMoviePush(_PluginBase):
             item["origin_country"] = item.get("countries", "")
             item["overview"] = item.get("card_subtitle", "")
             item["poster_path"] = item.get("poster_url", "")
+        self._annotate_catalog_items_status(data["items"])
         return {
             "success": True,
             "data": {
@@ -1765,7 +1859,7 @@ class SmartMoviePush(_PluginBase):
                     "pages_per_tag": 25,
                 },
                 daemon=True,
-                name="SmartMoviePushCatalogSync",
+                name="SmartMoviePushTestCatalogSync",
             ).start()
         return {"success": True, "message": f"已启动 {start_year}~{end_year} 豆瓣全量片库拉取任务", "data": dict(self._catalog_sync_state)}
 
@@ -1891,7 +1985,7 @@ class SmartMoviePush(_PluginBase):
                     "pages_per_tag": 25,
                 },
                 daemon=True,
-                name="SmartMoviePushCatalogRecent",
+                name="SmartMoviePushTestCatalogRecent",
             ).start()
         return {"success": True, "message": f"已启动近 {years} 年（{start_year}~{cur_year}）豆瓣片库更新与补漏", "data": dict(self._catalog_sync_state)}
 
@@ -1918,6 +2012,14 @@ class SmartMoviePush(_PluginBase):
             min_votes = 5000
         sort = str(payload.get("sort") or "score_desc").strip()
         unowned_only = bool(payload.get("unowned_only", False))
+        country = str(payload.get("country") or "").strip()
+        if country.upper() in ("ALL", "全部", "全部地区"):
+            country = ""
+        genre = str(payload.get("genre") or "").strip()
+        if genre.lower() in ("all", "全部", "全部类型"):
+            genre = ""
+        apply_excluded = bool(payload.get("apply_excluded_countries", True))
+        excluded = list(self._excluded_countries or []) if apply_excluded else []
         data = self._get_catalog_db().query_annual_charts(
             year_from=year_from,
             year_to=year_to,
@@ -1925,7 +2027,17 @@ class SmartMoviePush(_PluginBase):
             sort=sort,
             min_votes=min_votes,
             unowned_only=unowned_only,
+            country=country,
+            genre=genre,
+            excluded_countries=excluded,
         )
+        all_chart_items: List[Dict[str, Any]] = []
+        for grp in data.get("years") or []:
+            all_chart_items.extend(grp.get("items") or [])
+        self._annotate_catalog_items_status(all_chart_items)
+        data["countries"] = [{"title": "全部地区", "value": "ALL"}] + [{"title": c, "value": c} for c in DOUBAN_COUNTRIES]
+        data["genres"] = [{"title": "全部类型", "value": "all"}] + [{"title": g, "value": g} for g in DOUBAN_GENRES]
+        data["excluded_countries"] = excluded
         return {"success": True, "data": data}
 
     def _load_catalog_push_history(self) -> List[Dict[str, Any]]:
@@ -1933,7 +2045,7 @@ class SmartMoviePush(_PluginBase):
         return [dict(r,status="interrupted") if r.get("status")=="running" and not r.get("durable") else r
                 for r in rows if isinstance(r,dict)] if isinstance(rows,list) else []
 
-    # Codex / SmartMoviePush annual-1 · 2026-12-20 · /opt/smartmoviepush-local/annual-1
+    # Codex / SmartMoviePushTest annual-1 · 2026-12-20 · /opt/smartmoviepush-local/annual-1
     # Host uses SQLite. Jobs, queue and progress live in the same plugindata transaction.
     def _annual_db(self):
         return sqlite3.connect((Path(settings.CONFIG_PATH)/"user.db").resolve().as_uri()+"?mode=rw",
@@ -2130,7 +2242,7 @@ class SmartMoviePush(_PluginBase):
 
     def _annual_loop(self,stop):
         import fcntl
-        logger.info("SmartMoviePush annual-1 / Codex 持久推送已启动")
+        logger.info("SmartMoviePushTest annual-1 / Codex 持久推送已启动")
         delay=1
         with open(Path(settings.CONFIG_PATH)/".smartmoviepush-annual.lock","a") as fd:
             while not stop.wait(delay):
@@ -5659,7 +5771,7 @@ class SmartMoviePush(_PluginBase):
                 target=self._subscribe_no_resource_worker,
                 args=(targets,),
                 daemon=True,
-                name="SmartMoviePushSubscribeWorker",
+                name="SmartMoviePushTestSubscribeWorker",
             ).start()
             return {
                 "success": True,
@@ -7757,7 +7869,7 @@ class SmartMoviePush(_PluginBase):
                         for raw_t in (
                             movie.get("Name"),
                             movie.get("OriginalTitle"),
-                            SmartMoviePush._extract_filename_title(movie.get("Path")),
+                            SmartMoviePushTest._extract_filename_title(movie.get("Path")),
                         ):
                             t_norm = " ".join(str(raw_t or "").casefold().split())
                             if t_norm:

@@ -6,6 +6,30 @@ const state = ref({ tasks: [], stats: {}, transferring: [] })
 const busy = ref(false)
 const error = ref('')
 const transferDialog = ref(false)
+const updateDialog = ref(false)
+const updateBusy = ref(false)
+const updateInfo = ref(null)
+const updateErr = ref('')
+async function openUpdate() {
+  updateDialog.value = true; updateBusy.value = true; updateErr.value = ''; updateInfo.value = null
+  try {
+    const r = await props.api.post('plugin/RcloneManager/update/check', {})
+    const d = r?.data || r
+    if (d?.success) updateInfo.value = d.data
+    else updateErr.value = d?.message || '检查更新失败'
+  } catch (e) { updateErr.value = e?.message || '检查更新失败' }
+  finally { updateBusy.value = false }
+}
+async function applyUpdate() {
+  updateBusy.value = true; updateErr.value = ''
+  try {
+    const r = await props.api.post('plugin/RcloneManager/update/apply', {})
+    const d = r?.data || r
+    if (d?.success) { message.value = d.message || '更新成功，请重启 MoviePilot 生效'; updateDialog.value = false }
+    else updateErr.value = d?.message || '更新失败'
+  } catch (e) { updateErr.value = e?.message || '更新失败' }
+  finally { updateBusy.value = false }
+}
 const transferLimit = ref(20)
 let timer
 const unwrap = response => response?.data?.data ?? response?.data ?? response
@@ -53,7 +77,7 @@ function taskStatus(task) {
 
 <template>
   <main class="panel">
-    <header><div><h2>Rclone Manager 控制台 <small>v{{ state.version || '0.3.3' }}</small></h2><p>独立服务仍按原方式运行；此处只监控和开关。</p></div><a v-if="state.installed" :href="managerUrl()" target="_blank" rel="noopener noreferrer">打开原管理界面 ↗</a></header>
+    <header><div><h2>Rclone Manager 控制台 <small style="cursor:pointer;text-decoration:underline;" title="点击检查并更新到 GitHub 最新版" @click="openUpdate">v{{ state.version || '0.3.6' }} ↻</small></h2><p>独立服务仍按原方式运行；此处只监控和开关。</p></div><a v-if="state.installed" :href="managerUrl()" target="_blank" rel="noopener noreferrer">打开原管理界面 ↗</a></header>
     <p v-if="error" class="error">{{ error }}</p>
     <section v-if="state.installed === false"><h3>尚未安装独立服务</h3><p>安装会使用这台机器已有的 Rclone Manager 镜像；不会改动任务数据。</p><button :disabled="busy || !state.image_available" @click="control('install')">安装并启动</button><p v-if="!state.image_available">本机没有可用镜像，需先按原方式部署镜像。</p></section>
     <template v-else>

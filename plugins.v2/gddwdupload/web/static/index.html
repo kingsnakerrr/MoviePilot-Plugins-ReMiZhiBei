@@ -1,0 +1,801 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>DWD 群组上传 · 惹咪之北</title>
+<style>
+:root{
+  --bg:#0b1020; --panel:#121a2f; --panel2:#18223d; --border:#253356;
+  --text:#e2e8f0; --muted:#94a3b8; --primary:#6366f1; --primary-h:#4f46e5;
+  --green:#22c55e; --amber:#f59e0b; --red:#ef4444; --cyan:#06b6d4;
+}
+*{box-sizing:border-box;}
+body{margin:0;background:var(--bg);color:var(--text);font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'PingFang SC','Microsoft YaHei',sans-serif;font-size:14px;}
+.wrap{max-width:1360px;margin:0 auto;padding:18px 20px 48px;}
+.topbar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:18px;padding-bottom:14px;border-bottom:1px solid var(--border);}
+.brand{display:flex;align-items:center;gap:10px;}
+.brand h1{margin:0;font-size:19px;font-weight:700;letter-spacing:.3px;}
+.badge{display:inline-flex;align-items:center;padding:2px 8px;border-radius:999px;font-size:12px;font-weight:600;background:#1e293b;color:#cbd5e1;border:1px solid var(--border);}
+.badge.green{background:rgba(34,197,94,.14);color:#4ade80;border-color:rgba(34,197,94,.35);}
+.badge.amber{background:rgba(245,158,11,.14);color:#fbbf24;border-color:rgba(245,158,11,.35);}
+.badge.red{background:rgba(239,68,68,.14);color:#f87171;border-color:rgba(239,68,68,.35);}
+.badge.cyan{background:rgba(6,182,212,.14);color:#22d3ee;border-color:rgba(6,182,212,.35);}
+.badge.purple{background:rgba(99,102,241,.18);color:#a5b4fc;border-color:rgba(99,102,241,.4);}
+
+.tabs{display:flex;gap:8px;flex-wrap:wrap;}
+.tab{padding:8px 16px;border-radius:10px;border:1px solid var(--border);background:var(--panel);color:var(--muted);cursor:pointer;font-weight:600;transition:.15s;}
+.tab:hover{color:var(--text);border-color:#3b4d7a;}
+.tab.active{background:var(--primary);color:#fff;border-color:var(--primary);}
+
+.grid4{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin-bottom:18px;}
+.grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin-bottom:18px;}
+@media(max-width:960px){.grid4,.grid2{grid-template-columns:1fr;}}
+
+.card{background:var(--panel);border:1px solid var(--border);border-radius:14px;padding:16px 18px;margin-bottom:16px;}
+.card-h{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px;flex-wrap:wrap;}
+.card-h h2{margin:0;font-size:15px;font-weight:700;}
+.kpi-label{font-size:12px;color:var(--muted);margin-bottom:6px;}
+.kpi-val{font-size:24px;font-weight:700;}
+.kpi-sub{font-size:12px;color:var(--muted);margin-top:4px;}
+
+.btn{display:inline-flex;align-items:center;gap:6px;padding:7px 13px;border-radius:8px;border:1px solid var(--border);background:var(--panel2);color:var(--text);cursor:pointer;font-size:13px;font-weight:600;transition:.15s;}
+.btn:hover{border-color:#4b6096;background:#202d4f;}
+.btn.primary{background:var(--primary);border-color:var(--primary);color:#fff;}
+.btn.primary:hover{background:var(--primary-h);}
+.btn.green{background:rgba(34,197,94,.16);border-color:rgba(34,197,94,.4);color:#4ade80;}
+.btn.red{background:rgba(239,68,68,.15);border-color:rgba(239,68,68,.4);color:#f87171;}
+.btn.sm{padding:4px 9px;font-size:12px;}
+.btn:disabled{opacity:.45;cursor:not-allowed;}
+
+table{width:100%;border-collapse:collapse;font-size:13px;}
+th,td{padding:9px 10px;text-align:left;border-bottom:1px solid #1e2944;vertical-align:middle;}
+th{color:var(--muted);font-weight:600;font-size:12px;white-space:nowrap;}
+tr:last-child td{border-bottom:none;}
+.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px;}
+.muted{color:var(--muted);}
+.trunc{max-width:340px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+
+.bar{height:8px;background:#1e2944;border-radius:999px;overflow:hidden;min-width:110px;}
+.bar > i{display:block;height:100%;background:linear-gradient(90deg,#6366f1,#22d3ee);border-radius:999px;}
+.bar.warn > i{background:linear-gradient(90deg,#f59e0b,#ef4444);}
+
+.section{display:none;}
+.section.active{display:block;}
+
+.live-box{background:linear-gradient(135deg,rgba(99,102,241,.14),rgba(6,182,212,.09));border:1px solid rgba(99,102,241,.38);border-radius:12px;padding:12px 16px;margin-bottom:14px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;}
+
+.modal-bg{position:fixed;inset:0;background:rgba(4,8,18,.75);display:none;align-items:center;justify-content:center;z-index:100;padding:16px;}
+.modal-bg.open{display:flex;}
+.modal{background:var(--panel);border:1px solid var(--border);border-radius:16px;width:100%;max-width:680px;max-height:90vh;overflow:auto;padding:20px 22px;}
+.modal h3{margin:0 0 14px;font-size:16px;}
+.form-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;}
+.form-full{grid-column:1 / -1;}
+label.fld{display:flex;flex-direction:column;gap:5px;font-size:12px;color:var(--muted);}
+input,select,textarea{background:#0d1426;border:1px solid var(--border);color:var(--text);border-radius:8px;padding:8px 10px;font-size:13px;font-family:inherit;width:100%;}
+textarea{min-height:86px;resize:vertical;}
+input:focus,select:focus,textarea:focus{outline:none;border-color:var(--primary);}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;}
+.toast{position:fixed;right:20px;bottom:20px;background:#1e293b;border:1px solid #3b4d7a;color:#fff;padding:10px 16px;border-radius:10px;box-shadow:0 12px 30px rgba(0,0,0,.45);display:none;z-index:200;max-width:420px;}
+.guide{background:#0e1629;border:1px dashed #334670;border-radius:12px;padding:12px 15px;font-size:13px;line-height:1.7;color:#cbd5e1;}
+.guide code{background:#1b2644;padding:1px 5px;border-radius:4px;font-size:12px;}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="topbar">
+    <div class="brand">
+      <h1>🚀 DWD 群组上传 · 惹咪之北</h1>
+      <span class="badge purple" style="cursor:pointer;" title="点击检查并更新到 GitHub 最新版" onclick="openUpdateModal()">v2.0.0 · 检查更新</span>
+      <span class="badge green">MP 插件页免密安全会话</span>
+    </div>
+    <div class="tabs">
+      <button class="tab active" data-tab="overview">总览监控</button>
+      <button class="tab" data-tab="tasks">上传任务</button>
+      <button class="tab" data-tab="groups">DWD 群组管理</button>
+      <button class="tab" data-tab="logs">上传与刮削日志</button>
+    </div>
+  </div>
+
+  <!-- TAB 1: OVERVIEW -->
+  <div id="sec-overview" class="section active">
+    <div id="live-container"></div>
+    <div class="grid4">
+      <div class="card"><div class="kpi-label">DWD 群组可用成员</div><div class="kpi-val" id="kpi-dwd-members">-</div><div class="kpi-sub" id="kpi-dwd-groups">-</div></div>
+      <div class="card"><div class="kpi-label">DWD 24h 已用 / 容量</div><div class="kpi-val" id="kpi-dwd-usage">-</div><div class="kpi-sub">按 24 小时滚动统计，自动轮换</div></div>
+      <div class="card"><div class="kpi-label">YiYi 原生上传池</div><div class="kpi-val" id="kpi-yiyi-pool">-</div><div class="kpi-sub" id="kpi-yiyi-age">-</div></div>
+      <div class="card"><div class="kpi-label">活跃上传任务</div><div class="kpi-val" id="kpi-active-tasks">-</div><div class="kpi-sub" id="kpi-total-tasks">-</div></div>
+    </div>
+
+    <div class="grid2">
+      <div class="card">
+        <div class="card-h">
+          <h2>DWD 群组成员 24h 额度监控</h2>
+          <button class="btn sm" onclick="loadOverview()">刷新</button>
+        </div>
+        <div id="ov-dwd-table"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-h">
+          <h2>YiYiMedia 原生上传池联动状态</h2>
+          <span class="badge cyan">只读实时同步</span>
+        </div>
+        <div id="ov-yiyi-table"></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-h">
+        <h2>最近上传任务快捷状态</h2>
+        <button class="btn sm primary" onclick="switchTab('tasks')">管理全部任务</button>
+      </div>
+      <div id="ov-tasks-table"></div>
+    </div>
+  </div>
+
+  <!-- TAB 2: TASKS -->
+  <div id="sec-tasks" class="section">
+    <div class="card">
+      <div class="card-h">
+        <h2>本地监控与双通道上传任务</h2>
+        <div class="row">
+          <span class="muted" style="font-size:12px;">同时上传任务数</span>
+          <input id="set-max-tasks" type="number" min="1" max="20" value="5" style="width:68px;padding:5px 8px;">
+          <button class="btn sm" onclick="saveGlobalSettings()">保存</button>
+          <button class="btn sm" onclick="loadOverview()">刷新</button>
+          <button class="btn sm primary" onclick="openTaskModal()">+ 新建上传任务</button>
+        </div>
+      </div>
+      <div id="tasks-table"></div>
+    </div>
+  </div>
+
+  <!-- TAB 3: DWD GROUPS -->
+  <div id="sec-groups" class="section">
+    <div class="card">
+      <div class="card-h">
+        <h2>DWD 域级委派群组列表</h2>
+        <div class="row">
+          <button class="btn sm" onclick="loadOverview()">刷新</button>
+          <button class="btn sm primary" onclick="openGroupModal()">+ 添加新 DWD 群组</button>
+        </div>
+      </div>
+      <div class="guide" style="margin-bottom:14px;">
+        <strong>💡 如何手动添加新的 DWD 委派群组？</strong>（YiYiMedia 本身仅支持 OAuth 上传池，不支持 DWD 委派，因此 DWD 在此处统一管理并与 YiYi 联动）<br>
+        1. 在你的 Google Workspace B 域（如 <code>729888.xyz</code>）GCP 项目中创建 Service Account 并下载 <code>.json</code> 密钥，在 B 域管理后台为该 SA 的 Client ID 授予域级委派 Scope：<code>https://www.googleapis.com/auth/drive</code>。<br>
+        2. 在 B 域创建一个群组，把订阅用户加入该群组，再在 A 域共享云端硬盘（如 <code>zero</code>）中把该群组邮箱设为 <strong>内容管理者 / 贡献者</strong>。<br>
+        3. 点击右上角 <strong>「+ 添加新 DWD 群组」</strong> 上传/粘贴 JSON 密钥并填入成员邮箱，点「测试」确认委派通过即可投入自动轮换。
+      </div>
+      <div id="groups-list"></div>
+    </div>
+  </div>
+
+  <!-- TAB 4: LOGS -->
+  <div id="sec-logs" class="section">
+    <div class="card">
+      <div class="card-h">
+        <h2>YiYiMedia 增量刮削联动队列</h2>
+        <button class="btn sm" onclick="loadLogs()">刷新日志</button>
+      </div>
+      <div id="scrape-queue-table"></div>
+    </div>
+    <div class="card">
+      <div class="card-h"><h2>最近文件上传与核验记录</h2></div>
+      <div id="transfer-logs-table"></div>
+    </div>
+  </div>
+</div>
+
+<!-- MODAL: NEW DWD GROUP -->
+<div id="modal-group" class="modal-bg">
+  <div class="modal">
+    <h3>添加新的 DWD 域级委派群组</h3>
+    <div class="form-grid">
+      <label class="fld form-full">群组名称<input id="g-name" placeholder="例如：B域委派群组 · 729888.xyz"></label>
+      <label class="fld">单成员 24h 安全上限 (GB)<input id="g-limit" type="number" value="680"></label>
+      <label class="fld">触发 403/429 冷却时长 (小时)<input id="g-cool" type="number" value="24"></label>
+      <label class="fld form-full">上传 Service Account 密钥 (.json 文件)<input id="g-file" type="file" accept=".json"></label>
+      <label class="fld form-full">或者直接粘贴 JSON 密钥内容（上传文件优先）<textarea id="g-json" class="mono" placeholder='{"type": "service_account", ...}'></textarea></label>
+      <label class="fld form-full">群组成员邮箱（每行一个，或逗号分隔）<textarea id="g-members" class="mono" placeholder="user1@domain.xyz&#10;user2@domain.xyz"></textarea></label>
+    </div>
+    <div class="row" style="justify-content:flex-end;margin-top:16px;">
+      <button class="btn" onclick="closeModal('modal-group')">取消</button>
+      <button class="btn primary" onclick="submitGroup()">保存群组</button>
+    </div>
+  </div>
+</div>
+
+<!-- MODAL: CREATE / EDIT TASK -->
+<div id="modal-task" class="modal-bg">
+  <div class="modal">
+    <h3 id="t-modal-title">新建上传任务</h3>
+    <input type="hidden" id="t-id" value="">
+    <div class="form-grid">
+      <label class="fld">任务名称<input id="t-name" placeholder="例如：监控mp下载电影上传"></label>
+      <label class="fld">绑定 DWD 群组<select id="t-group"></select></label>
+
+      <label class="fld form-full">本地监控目录
+        <div class="row"><input id="t-local" placeholder="/media/mp_guaxiao/movie" style="flex:1"><button class="btn sm" type="button" onclick="openLocalBrowser()">浏览本地</button></div>
+      </label>
+
+      <label class="fld">目标团队盘
+        <div class="row"><select id="t-drive" style="flex:1"></select><button class="btn sm" type="button" onclick="loadDrivesForTask()">拉取团队盘</button></div>
+      </label>
+      <label class="fld">团队盘内目录（相对路径）
+        <div class="row"><input id="t-dst-path" placeholder="media/movie" style="flex:1"><button class="btn sm" type="button" onclick="openDriveBrowser()">浏览云端</button></div>
+      </label>
+
+      <label class="fld">双通道策略
+        <select id="t-channel">
+          <option value="dwd_first">DWD 群组优先 → YiYi 原生兜底</option>
+          <option value="yiyi_first">YiYi 原生优先 → DWD 群组兜底</option>
+          <option value="dwd_only">仅使用 DWD 群组上传</option>
+          <option value="yiyi_only">仅使用 YiYi 原生上传</option>
+        </select>
+      </label>
+      <label class="fld">文件处理模式
+        <select id="t-mode">
+          <option value="move">move（核验 MD5/大小 后删除本地）</option>
+          <option value="copy">copy（仅上传保留本地）</option>
+        </select>
+      </label>
+
+      <label class="fld">YiYi 原生挂载目录（兜底/仅YiYi时用）<input id="t-yiyi-mount" placeholder="/media/yiyi/movie"></label>
+      <label class="fld">上传后触发 YiYi 增量刮削
+        <select id="t-scrape"><option value="1">开启（推荐）</option><option value="0">关闭</option></select>
+      </label>
+
+      <label class="fld">同时上传文件数 (并发 1~16)<input id="t-transfers" type="number" min="1" max="16" value="3"></label>
+      <label class="fld">分片大小 (chunk_size)<input id="t-chunk" value="64M"></label>
+      <label class="fld">文件静置时间 (min_age)<input id="t-age" value="30s"></label>
+      <label class="fld">限速 (留空不限，如 80M)<input id="t-bw" placeholder="留空不限"></label>
+      <label class="fld">自动监控轮询间隔 (秒)<input id="t-interval" type="number" value="60"></label>
+      <label class="fld">自动监控开关<select id="t-watch"><option value="1">开启</option><option value="0">关闭</option></select></label>
+      <label class="fld form-full">任务启用状态<select id="t-enabled"><option value="1">启用</option><option value="0">停用</option></select></label>
+    </div>
+    <div class="row" style="justify-content:flex-end;margin-top:16px;">
+      <button class="btn" onclick="closeModal('modal-task')">取消</button>
+      <button class="btn primary" onclick="submitTask()">保存任务</button>
+    </div>
+  </div>
+</div>
+
+<!-- MODAL: DIRECTORY BROWSER -->
+<div id="modal-browse" class="modal-bg">
+  <div class="modal" style="max-width:520px;">
+    <h3 id="b-title">选择目录</h3>
+    <div class="row" style="margin-bottom:10px;">
+      <input id="b-cur" readonly class="mono" style="flex:1">
+      <button class="btn sm" onclick="browseUp()">上级</button>
+      <button class="btn sm primary" onclick="confirmBrowse()">选定当前目录</button>
+    </div>
+    <div id="b-list" style="max-height:340px;overflow:auto;border:1px solid var(--border);border-radius:10px;"></div>
+    <div class="row" style="justify-content:flex-end;margin-top:12px;">
+      <button class="btn" onclick="closeModal('modal-browse')">关闭</button>
+    </div>
+  </div>
+</div>
+
+<!-- MODAL: CHECK / APPLY UPDATE -->
+<div id="modal-update" class="modal-bg">
+  <div class="modal" style="max-width:520px;">
+    <h3>检查 GitHub 插件更新</h3>
+    <div id="upd-body" class="muted" style="line-height:1.7;">正在连接 GitHub 检查最新版本...</div>
+    <div class="row" style="justify-content:flex-end;margin-top:16px;">
+      <button class="btn" onclick="closeModal('modal-update')">关闭</button>
+      <button id="upd-apply-btn" class="btn primary" style="display:none;" onclick="applyUpdate()">一键更新到最新版</button>
+    </div>
+  </div>
+</div>
+
+<div id="toast" class="toast"></div>
+
+<script>
+const API = (window.__API_PREFIX__ || '') + '/api';
+let CACHE = { groups: [], tasks: [], yiyi: null, live: [] };
+let BROWSE_CTX = { mode: 'local', path: '/media', groupId: null, driveId: '' };
+
+function toast(msg, isErr=false){
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.style.borderColor = isErr ? '#ef4444' : '#3b4d7a';
+  el.style.display = 'block';
+  clearTimeout(window.__tTimer);
+  window.__tTimer = setTimeout(() => el.style.display = 'none', 3200);
+}
+
+async function api(path, opts={}){
+  const res = await fetch(API + path, opts);
+  const txt = await res.text();
+  let data = {};
+  try { data = JSON.parse(txt); } catch { data = { detail: txt }; }
+  if (!res.ok) throw new Error(data.detail || ('HTTP ' + res.status));
+  return data;
+}
+
+function fmtBytes(b){
+  b = Number(b || 0);
+  if (b < 1024) return b + ' B';
+  const u = ['KB','MB','GB','TB'];
+  let i = -1;
+  do { b /= 1024; i++; } while (b >= 1024 && i < u.length - 1);
+  return b.toFixed(2) + ' ' + u[i];
+}
+function esc(s){ return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+function channelBadge(m){
+  const map = {
+    dwd_first: '<span class="badge purple">DWD 优先 → YiYi 兜底</span>',
+    yiyi_first: '<span class="badge cyan">YiYi 优先 → DWD 兜底</span>',
+    dwd_only: '<span class="badge green">仅 DWD 群组</span>',
+    yiyi_only: '<span class="badge amber">仅 YiYi 原生</span>',
+  };
+  return map[m] || esc(m);
+}
+
+function switchTab(name){
+  document.querySelectorAll('.tab').forEach(b => b.classList.toggle('active', b.dataset.tab === name));
+  document.querySelectorAll('.section').forEach(s => s.classList.toggle('active', s.id === 'sec-' + name));
+  if (name === 'logs') loadLogs();
+}
+document.querySelectorAll('.tab').forEach(b => b.onclick = () => switchTab(b.dataset.tab));
+
+function openModal(id){ document.getElementById(id).classList.add('open'); }
+function closeModal(id){ document.getElementById(id).classList.remove('open'); }
+
+async function loadOverview(){
+  try {
+    const d = await api('/overview');
+    CACHE = d;
+    renderOverview(d);
+    renderTasks(d.tasks);
+    renderGroups(d.groups);
+  } catch (e) {
+    toast('加载失败: ' + e.message, true);
+  }
+}
+
+function renderOverview(d){
+  const s = d.dwd_summary;
+  document.getElementById('kpi-dwd-members').textContent = `${s.ready_members} / ${s.total_members}`;
+  document.getElementById('kpi-dwd-groups').textContent = `共 ${s.groups} 个 DWD 委派群组`;
+  document.getElementById('kpi-dwd-usage').textContent = `${s.used_24h_gb} / ${s.cap_24h_gb} GB`;
+
+  const y = d.yiyi;
+  if (y && !y.stale) {
+    document.getElementById('kpi-yiyi-pool').textContent = `${y.ready} 可用 / ${(y.pool_accounts||[]).length} 总`;
+    document.getElementById('kpi-yiyi-age').textContent = `快照 ${y.age_sec}s 前同步 · 冷却到期 ${y.expired}`;
+  } else {
+    document.getElementById('kpi-yiyi-pool').textContent = '未连接';
+    document.getElementById('kpi-yiyi-age').textContent = '宿主机桥接服务未同步';
+  }
+  const runningCnt = (d.live || []).length;
+  const maxTasks = (d.settings && d.settings.max_concurrent_tasks) || 5;
+  document.getElementById('kpi-active-tasks').textContent = `${runningCnt} / ${maxTasks}`;
+  document.getElementById('kpi-total-tasks').textContent = `共 ${(d.tasks||[]).length} 个上传任务 · 上限 ${maxTasks} 个同时运行`;
+  const maxInp = document.getElementById('set-max-tasks');
+  if (maxInp && document.activeElement !== maxInp) maxInp.value = maxTasks;
+
+  // Live banner
+  const lc = document.getElementById('live-container');
+  lc.innerHTML = (d.live || []).map(l => {
+    const afs = Array.isArray(l.active_files) ? l.active_files : [];
+    const lines = afs.length ? afs.map(f => `
+      <div class="row" style="margin-top:6px;font-size:12px;">
+        <span class="badge ${f.channel==='DWD'?'purple':'cyan'}">${esc(f.channel||'-')}</span>
+        <span class="mono muted">${esc(f.member||'')}</span>
+        <span class="trunc" style="max-width:360px;" title="${esc(f.rel||f.file)}">${esc(f.file||f.rel)}</span>
+        <span class="badge cyan">${esc(f.progress||f.state||'')}</span>
+        ${f.speed ? `<span class="badge green">${esc(f.speed)}</span>` : ''}
+      </div>
+    `).join('') : `<div class="muted" style="margin-top:4px;">${esc(l.current_file || '扫描准备中...')}</div>`;
+    return `
+    <div class="live-box">
+      <div style="flex:1;min-width:260px;">
+        <div class="row">
+          <span class="badge purple">并发 ${afs.length}/${l.max_workers || 1}</span>
+          <strong>${esc(l.name)}</strong>
+          <span class="muted" style="font-size:12px;">进度 ${l.done_count || 0}/${l.total_count || 0}</span>
+        </div>
+        ${lines}
+      </div>
+      <div class="row">
+        <button class="btn sm red" onclick="stopTask(${l.task_id})">停止</button>
+      </div>
+    </div>`;
+  }).join('');
+
+  // DWD members table
+  const allMembers = [];
+  (d.groups || []).forEach(g => (g.members || []).forEach(m => allMembers.push({...m, group_name: g.name})));
+  document.getElementById('ov-dwd-table').innerHTML = allMembers.length ? `
+    <table><thead><tr><th>成员邮箱</th><th>24h 已用</th><th>进度</th><th>状态</th></tr></thead><tbody>
+      ${allMembers.map(m => {
+        const pct = Math.min(100, Math.round((m.used_24h_gb / Math.max(1, m.limit_gb)) * 100));
+        const st = !m.enabled ? '<span class="badge">已停用</span>'
+          : m.status === 'cooling' ? `<span class="badge amber">冷却 ${Math.ceil(m.cooldown_left_sec/60)}m</span>`
+          : pct >= 100 ? '<span class="badge red">已达上限</span>'
+          : '<span class="badge green">就绪</span>';
+        return `<tr>
+          <td class="mono">${esc(m.email)}</td>
+          <td class="mono">${m.used_24h_gb} / ${m.limit_gb} G</td>
+          <td><div class="bar ${pct>85?'warn':''}"><i style="width:${pct}%"></i></div></td>
+          <td>${st}</td>
+        </tr>`;
+      }).join('')}
+    </tbody></table>` : '<div class="muted">尚未配置 DWD 群组成员</div>';
+
+  // YiYi pool table
+  const yAccs = (y && y.pool_accounts) || [];
+  document.getElementById('ov-yiyi-table').innerHTML = yAccs.length ? `
+    <table><thead><tr><th>YiYi 账号</th><th>状态</th><th>本周期已传</th><th>备注</th></tr></thead><tbody>
+      ${yAccs.map(a => {
+        const ok = ['AVAILABLE','READY','ACTIVE','NORMAL','IDLE','HEALTHY','SUCCESS'].includes(a.status);
+        const cls = !a.upload_enabled ? '' : ok ? 'green' : 'amber';
+        return `<tr>
+          <td class="mono">${esc(a.label || a.runtime_id)}</td>
+          <td><span class="badge ${cls}">${esc(a.status || 'UNKNOWN')}</span></td>
+          <td class="mono">${fmtBytes(a.cycle_uploaded_bytes)}</td>
+          <td class="muted trunc" style="max-width:180px;" title="${esc(a.last_error_message||'')}">${esc(a.last_error_code || (a.cooldown_until ? '冷却至 ' + String(a.cooldown_until).slice(5,16) : '正常'))}</td>
+        </tr>`;
+      }).join('')}
+    </tbody></table>` : '<div class="muted">暂无 YiYiMedia 上传池数据</div>';
+
+  // Overview tasks summary
+  document.getElementById('ov-tasks-table').innerHTML = renderTasksHtml(d.tasks, true);
+}
+
+function renderTasksHtml(tasks, compact=false){
+  if (!tasks || !tasks.length) return '<div class="muted">暂无上传任务</div>';
+  return `<table><thead><tr>
+    <th>任务名称</th><th>路径映射</th><th>通道策略</th><th>累计上传</th><th>状态 / 最新信息</th><th>操作</th>
+  </tr></thead><tbody>
+    ${tasks.map(t => `<tr>
+      <td><strong>${esc(t.name)}</strong><div class="muted" style="font-size:12px;">${esc(t.group_name || '未绑群组')} · 并发 ${t.transfers || 3} · ${esc(t.mode)} ${t.yiyi_scrape_enabled?'· YiYi刮削':''}</div></td>
+      <td class="mono" style="font-size:12px;"><div>${esc(t.local_path)}</div><div class="muted">→ ${esc(t.dst_drive_name)}/${esc(t.dst_path)}</div></td>
+      <td>${channelBadge(t.channel_mode)}</td>
+      <td class="mono">${t.total_uploaded_files} 个<div class="muted">${fmtBytes(t.total_uploaded_bytes)}</div></td>
+      <td>
+        ${t.running ? '<span class="badge purple">运行中</span>' : (t.enabled ? '<span class="badge green">监控中</span>' : '<span class="badge">已停用</span>')}
+        <div class="muted trunc" style="max-width:260px;margin-top:3px;" title="${esc(t.last_message)}">${esc(t.last_message || '-')}</div>
+      </td>
+      <td>
+        <div class="row">
+          ${t.running
+            ? `<button class="btn sm red" onclick="stopTask(${t.id})">停止</button>`
+            : `<button class="btn sm green" onclick="runTask(${t.id})">立即运行</button>`}
+          ${compact ? '' : `<button class="btn sm" onclick="openTaskModal(${t.id})">编辑</button><button class="btn sm red" onclick="deleteTask(${t.id})">删除</button>`}
+        </div>
+      </td>
+    </tr>`).join('')}
+  </tbody></table>`;
+}
+
+function renderTasks(tasks){
+  document.getElementById('tasks-table').innerHTML = renderTasksHtml(tasks, false);
+}
+
+function renderGroups(groups){
+  const box = document.getElementById('groups-list');
+  if (!groups || !groups.length){
+    box.innerHTML = '<div class="muted">暂无 DWD 群组，请点击上方「+ 添加新 DWD 群组」</div>';
+    return;
+  }
+  box.innerHTML = groups.map(g => `
+    <div class="card" style="background:var(--panel2);">
+      <div class="card-h">
+        <div>
+          <strong>${esc(g.name)}</strong>
+          <span class="badge green" style="margin-left:8px;">可用 ${g.ready_members}/${g.total_members}</span>
+          <span class="badge cyan" style="margin-left:4px;">24h 已用 ${g.used_24h_gb} GB</span>
+          <div class="muted mono" style="margin-top:4px;">SA: ${esc(g.client_email)} · ClientID: ${esc(g.client_id)} · 上限 ${g.daily_limit_gb}G/人</div>
+        </div>
+        <div class="row">
+          <button class="btn sm red" onclick="deleteGroup(${g.id})">删除群组</button>
+        </div>
+      </div>
+
+      <div class="row" style="margin-bottom:10px;">
+        <input id="add-m-${g.id}" placeholder="批量添加成员邮箱（逗号或空格分隔）" style="flex:1;max-width:460px;">
+        <button class="btn sm primary" onclick="addMembers(${g.id})">+ 添加成员</button>
+      </div>
+
+      <table><thead><tr><th>成员邮箱</th><th>24h 用量</th><th>状态</th><th>最近测试</th><th>操作</th></tr></thead><tbody>
+        ${(g.members || []).map(m => `<tr>
+          <td class="mono">${esc(m.email)}</td>
+          <td class="mono">${m.used_24h_gb} / ${m.limit_gb} GB (${m.used_24h_files} 个)</td>
+          <td>${!m.enabled ? '<span class="badge">停用</span>' : m.status === 'cooling' ? `<span class="badge amber">冷却 ${Math.ceil(m.cooldown_left_sec/60)}m</span>` : '<span class="badge green">就绪</span>'}</td>
+          <td class="muted" style="font-size:12px;">${m.last_test_ok === 1 ? '<span class="badge green">通过</span> ' + esc(m.last_tested_at) : m.last_test_ok === 0 ? `<span class="badge red">失败</span> ${esc(m.last_error)}` : '未测试'}</td>
+          <td>
+            <div class="row">
+              <button class="btn sm" onclick="testMember(${m.id})">测试委派</button>
+              ${m.status === 'cooling' ? `<button class="btn sm green" onclick="clearCooldown(${m.id})">解除冷却</button>` : ''}
+              <button class="btn sm" onclick="toggleMember(${m.id}, ${m.enabled ? 0 : 1})">${m.enabled ? '停用' : '启用'}</button>
+              <button class="btn sm red" onclick="deleteMember(${m.id})">移除</button>
+            </div>
+          </td>
+        </tr>`).join('')}
+      </tbody></table>
+    </div>
+  `).join('');
+}
+
+async function loadLogs(){
+  try {
+    const d = await api('/logs');
+    const sq = d.scrape_queue || [];
+    document.getElementById('scrape-queue-table').innerHTML = sq.length ? `
+      <table><thead><tr><th>文件</th><th>状态</th><th>YiYi Job</th><th>说明</th></tr></thead><tbody>
+        ${sq.map(r => {
+          const cls = r.state==='done'?'green':r.state==='failed'?'red':r.state==='submitted'?'purple':'amber';
+          return `<tr>
+            <td class="mono trunc" title="${esc(r.rel_path)}">${esc(r.rel_path)}</td>
+            <td><span class="badge ${cls}">${esc(r.state)}</span></td>
+            <td class="mono">${r.yiyi_job_id ? '#' + r.yiyi_job_id : '-'}</td>
+            <td class="muted">${esc(r.note)}</td>
+          </tr>`;
+        }).join('')}
+      </tbody></table>` : '<div class="muted">暂无刮削记录</div>';
+
+    const tr = d.transfers || [];
+    document.getElementById('transfer-logs-table').innerHTML = tr.length ? `
+      <table><thead><tr><th>时间</th><th>任务</th><th>文件</th><th>大小</th><th>通道 / 成员</th><th>结果</th></tr></thead><tbody>
+        ${tr.map(r => `<tr>
+          <td class="mono muted">${esc(r.created_at)}</td>
+          <td>${esc(r.task_name)}</td>
+          <td class="mono trunc" style="max-width:280px;" title="${esc(r.rel_path)}">${esc(r.rel_path)}</td>
+          <td class="mono">${fmtBytes(r.file_size)}</td>
+          <td class="mono"><span class="badge ${r.channel==='dwd'?'purple':'cyan'}">${esc(r.channel.toUpperCase())}</span> ${esc(r.member_email)}</td>
+          <td>
+            <span class="badge ${r.status==='ok'?'green':r.status==='skipped'?'amber':'red'}">${esc(r.status)}</span>
+            ${r.md5_verified ? '<span class="badge green">MD5✓</span>' : ''}
+            <span class="muted" style="margin-left:4px;">${esc(r.message)}</span>
+          </td>
+        </tr>`).join('')}
+      </tbody></table>` : '<div class="muted">暂无上传记录</div>';
+  } catch (e) {
+    toast('加载日志失败: ' + e.message, true);
+  }
+}
+
+// Actions
+async function openUpdateModal(){
+  const body = document.getElementById('upd-body');
+  const btn = document.getElementById('upd-apply-btn');
+  body.innerHTML = '正在连接 GitHub 检查最新版本...';
+  btn.style.display = 'none';
+  openModal('modal-update');
+  try {
+    const r = await api('/update/check');
+    body.innerHTML = `
+      <div>当前版本：<strong class="mono">v${esc(r.current_version)}</strong></div>
+      <div>GitHub 最新版：<strong class="mono">v${esc(r.latest_version)}</strong> ${r.has_update ? '<span class="badge green">有新版本</span>' : '<span class="badge cyan">已是最新</span>'}</div>
+      ${r.changelog ? `<div class="guide" style="margin-top:10px;"><strong>更新内容：</strong><br>${esc(r.changelog)}</div>` : ''}
+    `;
+    btn.style.display = 'inline-flex';
+    btn.textContent = r.has_update ? `一键更新到 v${r.latest_version}` : '强制重新覆盖安装';
+  } catch(e){
+    body.innerHTML = `<span style="color:#f87171;">检查失败：${esc(e.message)}</span>`;
+  }
+}
+async function applyUpdate(){
+  const btn = document.getElementById('upd-apply-btn');
+  btn.disabled = true;
+  btn.textContent = '正在下载更新...';
+  try {
+    const r = await api('/update/apply', { method:'POST' });
+    toast(r.message || '更新成功，请重启 MoviePilot 生效');
+    closeModal('modal-update');
+  } catch(e){
+    toast(e.message, true);
+  } finally {
+    btn.disabled = false;
+  }
+}
+async function saveGlobalSettings(){
+  const v = Math.max(1, Math.min(20, Number(document.getElementById('set-max-tasks').value || 5)));
+  try {
+    const r = await api('/settings', { method:'PUT', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ max_concurrent_tasks: v }) });
+    toast(`已保存：最多同时运行 ${r.max_concurrent_tasks} 个上传任务`);
+    loadOverview();
+  } catch(e){ toast(e.message, true); }
+}
+async function runTask(id){ try { await api(`/tasks/${id}/run`, {method:'POST'}); toast('任务已启动'); loadOverview(); } catch(e){ toast(e.message, true); } }
+async function stopTask(id){ try { await api(`/tasks/${id}/stop`, {method:'POST'}); toast('已发送停止信号'); loadOverview(); } catch(e){ toast(e.message, true); } }
+async function deleteTask(id){ if(!confirm('确定删除该任务？')) return; try { await api(`/tasks/${id}`, {method:'DELETE'}); toast('任务已删除'); loadOverview(); } catch(e){ toast(e.message, true); } }
+
+function openGroupModal(){
+  ['g-name','g-json','g-members'].forEach(id => document.getElementById(id).value = '');
+  document.getElementById('g-file').value = '';
+  openModal('modal-group');
+}
+async function submitGroup(){
+  const fd = new FormData();
+  fd.append('name', document.getElementById('g-name').value.trim() || 'DWD群组');
+  fd.append('daily_limit_gb', document.getElementById('g-limit').value || '680');
+  fd.append('cooldown_hours', document.getElementById('g-cool').value || '24');
+  fd.append('members_text', document.getElementById('g-members').value);
+  fd.append('json_text', document.getElementById('g-json').value);
+  const f = document.getElementById('g-file').files[0];
+  if (f) fd.append('key_file', f);
+  try {
+    await api('/groups', { method: 'POST', body: fd });
+    closeModal('modal-group');
+    toast('DWD 群组已添加');
+    loadOverview();
+  } catch (e) { toast(e.message, true); }
+}
+async function deleteGroup(id){ if(!confirm('确定删除该 DWD 群组及其密钥？')) return; try { await api(`/groups/${id}`, {method:'DELETE'}); toast('已删除群组'); loadOverview(); } catch(e){ toast(e.message, true); } }
+async function addMembers(gid){
+  const el = document.getElementById('add-m-' + gid);
+  const val = el.value.trim();
+  if (!val) return;
+  try {
+    const r = await api(`/groups/${gid}/members`, { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ emails: val.replace(/\s+/g, '\n') }) });
+    el.value = '';
+    toast(`已添加 ${r.added.length} 个成员`);
+    loadOverview();
+  } catch(e){ toast(e.message, true); }
+}
+async function testMember(mid){
+  toast('正在测试 DWD 委派权限...');
+  try {
+    const r = await api(`/members/${mid}/test`, { method:'POST', headers:{'Content-Type':'application/json'}, body: '{}' });
+    toast((r.ok ? '✅ ' : '❌ ') + r.message, !r.ok);
+    loadOverview();
+  } catch(e){ toast(e.message, true); }
+}
+async function toggleMember(mid, en){ try { await api(`/members/${mid}`, { method:'PUT', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ enabled: !!en }) }); loadOverview(); } catch(e){ toast(e.message, true); } }
+async function clearCooldown(mid){ try { await api(`/members/${mid}`, { method:'PUT', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ clear_cooldown: true }) }); toast('已解除冷却'); loadOverview(); } catch(e){ toast(e.message, true); } }
+async function deleteMember(mid){ if(!confirm('移除该成员？')) return; try { await api(`/members/${mid}`, {method:'DELETE'}); loadOverview(); } catch(e){ toast(e.message, true); } }
+
+function openTaskModal(taskId=null){
+  const gSel = document.getElementById('t-group');
+  gSel.innerHTML = (CACHE.groups || []).map(g => `<option value="${g.id}">${esc(g.name)}</option>`).join('');
+  const dSel = document.getElementById('t-drive');
+
+  if (taskId){
+    const t = (CACHE.tasks || []).find(x => x.id === taskId);
+    document.getElementById('t-modal-title').textContent = '编辑上传任务';
+    document.getElementById('t-id').value = t.id;
+    document.getElementById('t-name').value = t.name;
+    gSel.value = t.group_id || '';
+    document.getElementById('t-local').value = t.local_path;
+    dSel.innerHTML = t.dst_drive_id ? `<option value="${esc(t.dst_drive_id)}" data-name="${esc(t.dst_drive_name)}">${esc(t.dst_drive_name)} (${esc(t.dst_drive_id)})</option>` : '';
+    document.getElementById('t-dst-path').value = t.dst_path;
+    document.getElementById('t-channel').value = t.channel_mode;
+    document.getElementById('t-mode').value = t.mode;
+    document.getElementById('t-yiyi-mount').value = t.yiyi_mount_path;
+    document.getElementById('t-scrape').value = t.yiyi_scrape_enabled ? '1' : '0';
+    document.getElementById('t-transfers').value = t.transfers || 3;
+    document.getElementById('t-chunk').value = t.chunk_size;
+    document.getElementById('t-age').value = t.min_age;
+    document.getElementById('t-bw').value = t.bwlimit;
+    document.getElementById('t-interval').value = t.watch_interval;
+    document.getElementById('t-watch').value = t.watch_enabled ? '1' : '0';
+    document.getElementById('t-enabled').value = t.enabled ? '1' : '0';
+  } else {
+    document.getElementById('t-modal-title').textContent = '新建上传任务';
+    document.getElementById('t-id').value = '';
+    document.getElementById('t-name').value = '';
+    document.getElementById('t-local').value = '/media/mp_guaxiao/movie';
+    dSel.innerHTML = '<option value="">请点右侧「拉取团队盘」</option>';
+    document.getElementById('t-dst-path').value = 'media/movie';
+    document.getElementById('t-channel').value = 'dwd_first';
+    document.getElementById('t-mode').value = 'move';
+    document.getElementById('t-yiyi-mount').value = '/media/yiyi/movie';
+    document.getElementById('t-scrape').value = '1';
+    document.getElementById('t-transfers').value = '3';
+    document.getElementById('t-chunk').value = '64M';
+    document.getElementById('t-age').value = '30s';
+    document.getElementById('t-bw').value = '';
+    document.getElementById('t-interval').value = '60';
+    document.getElementById('t-watch').value = '1';
+    document.getElementById('t-enabled').value = '1';
+  }
+  openModal('modal-task');
+}
+
+async function loadDrivesForTask(){
+  const gid = document.getElementById('t-group').value;
+  if (!gid) return toast('请先选择 DWD 群组', true);
+  toast('正在通过 DWD 委派拉取团队盘列表...');
+  try {
+    const r = await api(`/groups/${gid}/drives`);
+    const dSel = document.getElementById('t-drive');
+    const prev = dSel.value;
+    dSel.innerHTML = (r.items || []).map(d => `<option value="${esc(d.id)}" data-name="${esc(d.name)}">${esc(d.name)} (${esc(d.id)})</option>`).join('');
+    if (prev) dSel.value = prev;
+    toast(`已拉取 ${(r.items||[]).length} 个团队盘`);
+  } catch(e){ toast(e.message, true); }
+}
+
+async function submitTask(){
+  const tid = document.getElementById('t-id').value;
+  const dSel = document.getElementById('t-drive');
+  const opt = dSel.options[dSel.selectedIndex];
+  const payload = {
+    name: document.getElementById('t-name').value.trim(),
+    group_id: Number(document.getElementById('t-group').value || 0) || null,
+    local_path: document.getElementById('t-local').value.trim(),
+    dst_drive_id: dSel.value,
+    dst_drive_name: (opt && opt.dataset.name) || 'zero',
+    dst_path: document.getElementById('t-dst-path').value.trim(),
+    channel_mode: document.getElementById('t-channel').value,
+    mode: document.getElementById('t-mode').value,
+    yiyi_mount_path: document.getElementById('t-yiyi-mount').value.trim(),
+    yiyi_scrape_enabled: document.getElementById('t-scrape').value === '1',
+    transfers: Math.max(1, Math.min(16, Number(document.getElementById('t-transfers').value || 3))),
+    chunk_size: document.getElementById('t-chunk').value.trim() || '64M',
+    min_age: document.getElementById('t-age').value.trim() || '30s',
+    bwlimit: document.getElementById('t-bw').value.trim(),
+    watch_interval: Number(document.getElementById('t-interval').value || 60),
+    watch_enabled: document.getElementById('t-watch').value === '1',
+    enabled: document.getElementById('t-enabled').value === '1',
+  };
+  try {
+    if (tid) await api(`/tasks/${tid}`, { method:'PUT', headers:{'Content-Type':'application/json'}, body: JSON.stringify(payload) });
+    else await api('/tasks', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(payload) });
+    closeModal('modal-task');
+    toast('任务已保存');
+    loadOverview();
+  } catch(e){ toast(e.message, true); }
+}
+
+// Directory browser
+async function openLocalBrowser(){
+  BROWSE_CTX = { mode: 'local', path: document.getElementById('t-local').value.trim() || '/media' };
+  document.getElementById('b-title').textContent = '浏览本地目录';
+  openModal('modal-browse');
+  await renderBrowse();
+}
+async function openDriveBrowser(){
+  const gid = document.getElementById('t-group').value;
+  const did = document.getElementById('t-drive').value;
+  if (!gid || !did) return toast('请先选择 DWD 群组和目标团队盘', true);
+  BROWSE_CTX = { mode: 'drive', path: document.getElementById('t-dst-path').value.trim(), groupId: gid, driveId: did };
+  document.getElementById('b-title').textContent = '浏览团队盘云端目录';
+  openModal('modal-browse');
+  await renderBrowse();
+}
+async function renderBrowse(){
+  const list = document.getElementById('b-list');
+  list.innerHTML = '<div style="padding:14px;" class="muted">加载中...</div>';
+  try {
+    if (BROWSE_CTX.mode === 'local'){
+      const r = await api('/local/browse?path=' + encodeURIComponent(BROWSE_CTX.path));
+      BROWSE_CTX.path = r.path;
+      BROWSE_CTX.parent = r.parent;
+      document.getElementById('b-cur').value = r.path;
+      list.innerHTML = (r.dirs || []).map(d => `<div style="padding:9px 12px;border-bottom:1px solid #1e2944;cursor:pointer;" onclick="browseInto(${JSON.stringify(d.path)})">📁 ${esc(d.name)}</div>`).join('') || '<div style="padding:14px;" class="muted">无子目录</div>';
+    } else {
+      const r = await api(`/groups/${BROWSE_CTX.groupId}/browse?drive_id=${encodeURIComponent(BROWSE_CTX.driveId)}&path=${encodeURIComponent(BROWSE_CTX.path)}`);
+      document.getElementById('b-cur').value = '/' + (r.path || '');
+      list.innerHTML = (r.dirs || []).map(d => {
+        const next = r.path ? (r.path + '/' + d) : d;
+        return `<div style="padding:9px 12px;border-bottom:1px solid #1e2944;cursor:pointer;" onclick="browseInto(${JSON.stringify(next)})">📁 ${esc(d)}</div>`;
+      }).join('') || '<div style="padding:14px;" class="muted">无子目录</div>';
+    }
+  } catch(e){ list.innerHTML = `<div style="padding:14px;color:#f87171;">${esc(e.message)}</div>`; }
+}
+function browseInto(p){ BROWSE_CTX.path = p; renderBrowse(); }
+function browseUp(){
+  if (BROWSE_CTX.mode === 'local') BROWSE_CTX.path = BROWSE_CTX.parent || '/';
+  else {
+    const parts = (BROWSE_CTX.path || '').split('/').filter(Boolean);
+    parts.pop();
+    BROWSE_CTX.path = parts.join('/');
+  }
+  renderBrowse();
+}
+function confirmBrowse(){
+  if (BROWSE_CTX.mode === 'local') document.getElementById('t-local').value = BROWSE_CTX.path;
+  else document.getElementById('t-dst-path').value = BROWSE_CTX.path;
+  closeModal('modal-browse');
+}
+
+loadOverview();
+setInterval(loadOverview, 5000);
+</script>
+</body>
+</html>

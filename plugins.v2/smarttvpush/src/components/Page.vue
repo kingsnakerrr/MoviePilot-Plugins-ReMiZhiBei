@@ -7,6 +7,30 @@ const error = ref('')
 const notice = ref('')
 const modalFeedback = ref(null)
 const submittingKey = ref('')
+const updateDialog = ref(false)
+const updateBusy = ref(false)
+const updateInfo = ref(null)
+const updateErr = ref('')
+async function openUpdate() {
+  updateDialog.value = true; updateBusy.value = true; updateErr.value = ''; updateInfo.value = null
+  try {
+    const r = await props.api.post('plugin/SmartTVPush/update/check', {})
+    const d = r?.data || r
+    if (d?.success) updateInfo.value = d.data
+    else updateErr.value = d?.message || '检查更新失败'
+  } catch (e) { updateErr.value = e?.message || '检查更新失败' }
+  finally { updateBusy.value = false }
+}
+async function applyUpdate() {
+  updateBusy.value = true; updateErr.value = ''
+  try {
+    const r = await props.api.post('plugin/SmartTVPush/update/apply', {})
+    const d = r?.data || r
+    if (d?.success) { message.value = d.message || '更新成功，请重启 MoviePilot 生效'; updateDialog.value = false }
+    else updateErr.value = d?.message || '更新失败'
+  } catch (e) { updateErr.value = e?.message || '更新失败' }
+  finally { updateBusy.value = false }
+}
 const runtimeVersion = ref('0.3.12')
 const active = ref('random')
 const busy = ref(false)
@@ -261,7 +285,7 @@ onUnmounted(() => clearInterval(timer))
 
 <template>
   <main class="tv-root">
-    <header><div><h2>智能下载电视剧资源_惹咪之北 <small>v{{ runtimeVersion }}</small></h2><p>独立于电影插件 · 完整季度核验</p></div></header>
+    <header><div><h2>智能下载电视剧资源_惹咪之北 <small style="cursor:pointer;text-decoration:underline;" title="点击检查并更新到 GitHub 最新版" @click="openUpdate">v{{ runtimeVersion }} ↻</small></h2><p>独立于电影插件 · 完整季度核验</p></div></header>
     <section v-if="!ready" class="unlock"><h3>正在读取插件数据</h3><p>无需额外密码，使用 MoviePilot 当前登录状态。</p><button :disabled="busy" @click="refresh">重试</button></section>
     <template v-else>
       <nav><button v-for="(name, key) in labels" :key="key" :class="{ selected: active === key }" @click="active = key">{{ name }}</button></nav>
@@ -371,6 +395,7 @@ onUnmounted(() => clearInterval(timer))
       </section>
     </div>
   </main>
+    <div v-if="updateDialog" class="overlay" @click.self="updateDialog = false"><div class="dialog" role="dialog" aria-modal="true"><header><div><h3>检查 GitHub 插件更新</h3></div><button class="secondary" @click="updateDialog = false">关闭</button></header><div style="padding:12px 0;line-height:1.7;"><p v-if="updateBusy">正在连接 GitHub...</p><p v-else-if="updateErr" style="color:#f87171;">{{ updateErr }}</p><template v-else-if="updateInfo"><p>当前版本：v{{ updateInfo.current_version }} ｜ GitHub 最新版：v{{ updateInfo.latest_version }} {{ updateInfo.has_update ? '（有新版本）' : '（已是最新）' }}</p><p v-if="updateInfo.changelog">{{ updateInfo.changelog }}</p><button :disabled="updateBusy" @click="applyUpdate">{{ updateInfo.has_update ? `一键更新到 v${updateInfo.latest_version}` : '强制重新覆盖安装' }}</button></template></div></div></div>
 </template>
 
 <style scoped>

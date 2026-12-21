@@ -103,7 +103,7 @@ class SmartMoviePushTest(_PluginBase):
     plugin_name = "智能下载电影资源_惹咪之北_测试"
     plugin_desc = "基于豆瓣榜单与全分类片库（免登录、防反爬），支持可拖动分组与评分/评价人数筛选，精准映射 TMDB/IMDb 后推送或自动下载。"
     plugin_icon = "Telegram_A.png"
-    plugin_version = "1.2.21"
+    plugin_version = "1.2.23"
     plugin_author = "kingsnakerrr"
     author_url = "https://github.com/kingsnakerrr"
     plugin_config_prefix = "smartmoviepushtest_"
@@ -325,6 +325,8 @@ class SmartMoviePushTest(_PluginBase):
         # 升级时自动补录一次；失败不会写完成标记，下次加载会继续尝试。
         self._backfill_download_history()
         self._migrate_legacy_organized_history()
+        if self._enabled:
+            self._annual_start()
         threading.Thread(target=self._archive_existing_monthly_scans, daemon=True).start()
 
         if self._onlyonce:
@@ -480,6 +482,12 @@ class SmartMoviePushTest(_PluginBase):
                 "name": "核对本插件电影的 MoviePilot 整理结果",
                 "trigger": CronTrigger.from_crontab("*/5 * * * *", timezone=settings.TZ),
                 "func": self.reconcile_mp_transfer_results,
+            },
+            {
+                "id": f"{self.__class__.__name__}TmdbBackfill",
+                "name": "豆瓣片库低速补全 TMDB 映射",
+                "trigger": CronTrigger.from_crontab("*/15 * * * *", timezone=settings.TZ),
+                "func": self.backfill_douban_tmdb_mappings,
             },
             {
                 "id": "SmartMoviePushCatalogEmbySyncTest",
@@ -1187,8 +1195,18 @@ class SmartMoviePushTest(_PluginBase):
         resolved: Optional[MediaInfo] = None
         try:
             tmdb_api = TmdbApi()
-            hits = tmdb_api.search_movies(title, year=year) if year.isdigit() else tmdb_api.search_movies(title, year="")
-            if not hits and year.isdigit():
+            # 1) IMDb exact match first when known (never mis-identifies).
+            imdb_id = str(getattr(media, "imdb_id", "") or "").strip()
+            if not re.match(r"^tt\d+$", imdb_id) and did:
+                cached_row = db.get_movie_by_douban_id(did) or {}
+                imdb_id = str(cached_row.get("imdb_id") or "").strip()
+            if re.match(r"^tt\d+$", imdb_id):
+                info = tmdb_api.match_by_imdb_id(imdb_id, MediaType.MOVIE)
+                if isinstance(info, dict) and info.get("id"):
+                    resolved = MediaInfo(tmdb_info=info)
+            # 2) Fall back to title search below when IMDb is unknown/misses.
+            hits = [] if resolved is not None else (tmdb_api.search_movies(title, year=year) if year.isdigit() else tmdb_api.search_movies(title, year=""))
+            if resolved is None and not hits and year.isdigit():
                 hits = tmdb_api.search_movies(title, year="")
             norm_target = _normalize_douban_title(title)
             src_y = int(year) if year.isdigit() else 0
@@ -1215,6 +1233,36 @@ class SmartMoviePushTest(_PluginBase):
         except Exception as err:
             logger.warning(f"豆瓣映射 TMDB 异常（douban_id={did}, title={title}）：{err}")
 
+        if (not resolved or not getattr(resolved, "tmdb_id", None)) and did:
+            # 3) Douban detail original title / aka search: rescues old and
+            # obscure films whose Chinese title does not match TMDB.
+            try:
+                detail = DoubanApi().movie_detail(did) or {}
+                names = [str(detail.get("original_title") or "").strip()]
+                names += [str(a).strip() for a in (detail.get("aka") or [])]
+                tmdb_api = TmdbApi()
+                src_y = int(year) if year.isdigit() else 0
+                for name in [n for n in names if n]:
+                    hits = tmdb_api.search_movies(name, year=year) if year.isdigit() else tmdb_api.search_movies(name, year="")
+                    if not hits and year.isdigit():
+                        hits = tmdb_api.search_movies(name, year="")
+                    norm = _normalize_douban_title(name)
+                    for h in (hits or [])[:10]:
+                        hy_str = str(h.get("release_date") or "")[:4]
+                        hy = int(hy_str) if hy_str.isdigit() else 0
+                        if src_y > 0 and hy > 0 and abs(src_y - hy) > 2:
+                            continue
+                        ht = _normalize_douban_title(h.get("title") or "")
+                        hot = _normalize_douban_title(h.get("original_title") or "")
+                        if norm and (ht == norm or hot == norm) and h.get("id"):
+                            info = tmdb_api.get_info(mtype=MediaType.MOVIE, tmdbid=int(h["id"]))
+                            if isinstance(info, dict) and info.get("id"):
+                                resolved = MediaInfo(tmdb_info=info)
+                            break
+                    if resolved is not None:
+                        break
+            except Exception as err:
+                logger.debug(f"豆瓣原名映射兜底异常（douban_id={did}）：{err}")
         if not resolved or not getattr(resolved, "tmdb_id", None):
             return None
 
@@ -1627,17 +1675,108 @@ class SmartMoviePushTest(_PluginBase):
             ).start()
         return {"success": True, "message": "已启动豆瓣榜单快速同步（约 15~30 秒完成）", "data": dict(self._catalog_sync_state)}
 
+    def _annotate_catalog_items_status(self, items: List[Dict[str, Any]]) -> None:
+        """为豆瓣片库/年度榜单海报标注实时状态：emby / downloading / queued / no_resource / suppressed / available。"""
+        if not items:
+            return
+        dl_tmdbs, dl_titles = set(), set()
+        try:
+            _, active_rows = self._active_download_snapshot()
+            for r in active_rows or []:
+                tid = str(r.get("tmdb_id") or "").strip()
+                if tid.isdigit():
+                    dl_tmdbs.add(tid)
+                t = str(r.get("title") or "").strip().lower()
+                if t:
+                    dl_titles.add(t)
+        except Exception:
+            pass
+
+        q_doubans, q_tmdbs = set(), set()
+        try:
+            for r in self._load_download_queue() or []:
+                did = str(r.get("douban_id") or "").strip()
+                if did:
+                    q_doubans.add(did)
+                tid = str(r.get("tmdb_id") or "").strip()
+                if tid.isdigit():
+                    q_tmdbs.add(tid)
+        except Exception:
+            pass
+
+        nr_doubans, nr_tmdbs = set(), set()
+        try:
+            for r in self._load_no_resource() or []:
+                did = str(r.get("douban_id") or "").strip()
+                if did:
+                    nr_doubans.add(did)
+                tid = str(r.get("tmdb_id") or "").strip()
+                if tid.isdigit():
+                    nr_tmdbs.add(tid)
+                key = str(r.get("key") or "")
+                if key.startswith("tmdb:") and key[5:].isdigit():
+                    nr_tmdbs.add(key[5:])
+                elif key.startswith("douban:") and key[7:].isdigit():
+                    nr_doubans.add(key[7:])
+        except Exception:
+            pass
+
+        sup_tmdbs = set()
+        try:
+            for k in (self._load_suppressed() or {}).keys():
+                ks = str(k)
+                if ks.startswith("tmdb:") and ks[5:].isdigit():
+                    sup_tmdbs.add(ks[5:])
+        except Exception:
+            pass
+
+        for item in items:
+            did = str(item.get("douban_id") or "").strip()
+            tid = str(item.get("tmdb_id") or "").strip()
+            title_l = str(item.get("title") or "").strip().lower()
+            if int(item.get("in_emby") or 0) == 1:
+                item["live_status"] = "emby"
+            elif (tid and tid in dl_tmdbs) or (title_l and title_l in dl_titles):
+                item["live_status"] = "downloading"
+            elif (did and did in q_doubans) or (tid and tid in q_tmdbs):
+                item["live_status"] = "queued"
+            elif (did and did in nr_doubans) or (tid and tid in nr_tmdbs):
+                item["live_status"] = "no_resource"
+            elif tid and tid in sup_tmdbs:
+                item["live_status"] = "suppressed"
+            else:
+                item["live_status"] = "available"
+
     def _api_catalog_query(self, payload: dict) -> dict:
         db = self._get_catalog_db()
         in_emby_raw = payload.get("in_emby")
         emby_filter = str(payload.get("emby_filter") or "").strip().lower()
         in_emby = None
+        only_douban_ids = None
+        only_tmdb_ids = None
         if in_emby_raw in (0, 1, "0", "1"):
             in_emby = int(in_emby_raw)
         elif emby_filter == "in_emby":
             in_emby = 1
-        elif emby_filter in ("not_in_emby", "no_resource"):
+        elif emby_filter == "not_in_emby":
             in_emby = 0
+        elif emby_filter == "no_resource":
+            in_emby = 0
+            nr_d, nr_t = [], []
+            for r in self._load_no_resource() or []:
+                did = str(r.get("douban_id") or "").strip()
+                if did.isdigit():
+                    nr_d.append(did)
+                tid = str(r.get("tmdb_id") or "").strip()
+                if tid.isdigit():
+                    nr_t.append(int(tid))
+                key = str(r.get("key") or "")
+                if key.startswith("tmdb:") and key[5:].isdigit():
+                    nr_t.append(int(key[5:]))
+                elif key.startswith("douban:") and key[7:].isdigit():
+                    nr_d.append(key[7:])
+            only_douban_ids = list(dict.fromkeys(nr_d))
+            only_tmdb_ids = list(dict.fromkeys(nr_t))
         country = str(payload.get("country") or "").strip()
         if country.upper() in ("ALL", "全部", "全部地区"):
             country = ""
@@ -1660,6 +1799,8 @@ class SmartMoviePushTest(_PluginBase):
             sort=sort,
             page=int(payload.get("page") or 1),
             page_size=int(payload.get("page_size") or 48),
+            only_douban_ids=only_douban_ids,
+            only_tmdb_ids=only_tmdb_ids,
         )
         for item in data["items"]:
             item["vote_average"] = item.get("douban_score", 0.0)
@@ -1667,6 +1808,7 @@ class SmartMoviePushTest(_PluginBase):
             item["origin_country"] = item.get("countries", "")
             item["overview"] = item.get("card_subtitle", "")
             item["poster_path"] = item.get("poster_url", "")
+        self._annotate_catalog_items_status(data["items"])
         return {
             "success": True,
             "data": {
@@ -1870,6 +2012,14 @@ class SmartMoviePushTest(_PluginBase):
             min_votes = 5000
         sort = str(payload.get("sort") or "score_desc").strip()
         unowned_only = bool(payload.get("unowned_only", False))
+        country = str(payload.get("country") or "").strip()
+        if country.upper() in ("ALL", "全部", "全部地区"):
+            country = ""
+        genre = str(payload.get("genre") or "").strip()
+        if genre.lower() in ("all", "全部", "全部类型"):
+            genre = ""
+        apply_excluded = bool(payload.get("apply_excluded_countries", True))
+        excluded = list(self._excluded_countries or []) if apply_excluded else []
         data = self._get_catalog_db().query_annual_charts(
             year_from=year_from,
             year_to=year_to,
@@ -1877,236 +2027,259 @@ class SmartMoviePushTest(_PluginBase):
             sort=sort,
             min_votes=min_votes,
             unowned_only=unowned_only,
+            country=country,
+            genre=genre,
+            excluded_countries=excluded,
         )
+        all_chart_items: List[Dict[str, Any]] = []
+        for grp in data.get("years") or []:
+            all_chart_items.extend(grp.get("items") or [])
+        self._annotate_catalog_items_status(all_chart_items)
+        data["countries"] = [{"title": "全部地区", "value": "ALL"}] + [{"title": c, "value": c} for c in DOUBAN_COUNTRIES]
+        data["genres"] = [{"title": "全部类型", "value": "all"}] + [{"title": g, "value": g} for g in DOUBAN_GENRES]
+        data["excluded_countries"] = excluded
         return {"success": True, "data": data}
 
     def _load_catalog_push_history(self) -> List[Dict[str, Any]]:
         rows = self.get_data(self._catalog_push_history_key)
-        return [r for r in rows if isinstance(r, dict)] if isinstance(rows, list) else []
+        return [dict(r,status="interrupted") if r.get("status")=="running" and not r.get("durable") else r
+                for r in rows if isinstance(r,dict)] if isinstance(rows,list) else []
 
-    def _save_catalog_push_history(self, rows: List[Dict[str, Any]]) -> None:
-        self.save_data(self._catalog_push_history_key, rows[:200])
+    # Codex / SmartMoviePushTest annual-1 · 2026-12-20 · /opt/smartmoviepushtest-local/annual-1
+    # Host uses SQLite. Jobs, queue and progress live in the same plugindata transaction.
+    def _annual_db(self):
+        return sqlite3.connect((Path(settings.CONFIG_PATH)/"user.db").resolve().as_uri()+"?mode=rw",
+                               uri=True, timeout=10)
 
-    def _upsert_catalog_push_history(self, record: Dict[str, Any]) -> None:
-        with self._queue_lock:
-            rows = self._load_catalog_push_history()
-            rid = str(record.get("id") or "")
-            idx = next((i for i, r in enumerate(rows) if str(r.get("id") or "") == rid), None)
-            if idx is not None:
-                rows[idx] = {**rows[idx], **record}
-            else:
-                rows.insert(0, record)
-            self._save_catalog_push_history(rows)
+    @staticmethod
+    def _annual_read(c, key, default):
+        row = c.execute("SELECT value FROM plugindata WHERE plugin_id=? AND key=?",
+                        ("SmartMoviePushTest", key)).fetchone()
+        if not row:
+            return default
+        value = json.loads(row[0])
+        if not isinstance(value,type(default)):
+            raise ValueError("unexpected plugin data type")
+        return value
 
-    def _api_catalog_push_history_delete(self, payload: dict) -> dict:
-        rid = str(payload.get("record_id") or "").strip()
-        if not rid:
-            return {"success": False, "message": "缺少记录 ID"}
-        with self._queue_lock:
-            rows = self._load_catalog_push_history()
-            kept = [r for r in rows if str(r.get("id") or "") != rid]
-            self._save_catalog_push_history(kept)
-        return {"success": True, "message": "已删除该条推送记录"}
+    @staticmethod
+    def _annual_write(c, key, value):
+        c.execute("INSERT INTO plugindata(plugin_id,key,value) VALUES (?,?,?) "
+                  "ON CONFLICT(plugin_id,key) DO UPDATE SET value=excluded.value",
+                  ("SmartMoviePushTest",key,json.dumps(value,ensure_ascii=False)))
 
-    def _api_catalog_push_history_clear(self) -> dict:
-        with self._queue_lock:
-            self._save_catalog_push_history([])
-        return {"success": True, "message": "已清空推送记录"}
+    def _annual_rows(self, keys):
+        uri=(Path(settings.CONFIG_PATH)/"smartmoviepush_douban_test.db").resolve().as_uri()+"?mode=ro"
+        result={}
+        with closing(sqlite3.connect(uri,uri=True,timeout=10)) as db:
+            db.row_factory=sqlite3.Row
+            for col, prefix in (("douban_id","d"),("tmdb_id","t")):
+                ids=[k[1:] for k in keys if k.startswith(prefix)]
+                for start in range(0,len(ids),400):
+                    part=ids[start:start+400]
+                    sql="select * from douban_movies where "+col+" in ("+",".join("?"*len(part))+")"
+                    for r in db.execute(sql,part):
+                        result.setdefault(prefix+str(r[col]),dict(r))
+        return result
 
-    def _api_catalog_queue_movies(self, payload: dict) -> dict:
-        raw_douban_ids = [str(x).strip() for x in (payload.get("douban_ids") or []) if str(x).strip()]
-        raw_tmdb_ids = [int(str(x)) for x in (payload.get("tmdb_ids") or []) if str(x).isdigit()]
-        priority = bool(payload.get("priority"))
-        push_meta = payload.get("push_meta") if isinstance(payload.get("push_meta"), dict) else {}
-        if not raw_douban_ids and not raw_tmdb_ids:
-            return {"success": False, "message": "请先勾选至少一部电影"}
-        db = self._get_catalog_db()
-        added, skipped_emby, skipped_dup, skipped_no_resource, failed_map = 0, 0, 0, 0, 0
-        miss_scope = self._scan_scope()
-        blocked_miss_ids = {
-            str(r.get("tmdb_id"))
-            for r in (self.get_data(self._search_misses_key) or [])
-            if isinstance(r, dict) and r.get("tmdb_id") and miss_policy.is_blocked(r, miss_scope)
-        }
-        now_iso = datetime.now().isoformat(timespec="seconds")
+    def _annual_submit(self, keys, meta, priority, parent="", fixed=""):
+        keys=list(dict.fromkeys(keys))
+        if not keys:
+            return {"success":False,"message":"请先勾选至少一部电影"}
+        rid=fixed or secrets.token_hex(6)
+        ident=hashlib.sha256(json.dumps([keys,priority]).encode()).hexdigest()
+        rec={k:meta.get(k) for k in ("year_from","year_to","top_n","min_votes","sort","unowned_only")}
+        rec.update(id=rid,source_label=meta.get("source_label") or "豆瓣片库",priority=priority,
+                   pushed_at=datetime.now().isoformat(timespec="seconds"),selected_count=len(keys),
+                   added_count=0,skipped_dup=0,skipped_emby=0,skipped_no_resource=0,failed_map=0,
+                   status="running",durable=True,parent=parent,fingerprint=ident,processed=0,staged=0)
+        job=dict(todo=keys,ready=[],failed=[],prepared=False,seen=[])
+        with closing(self._annual_db()) as c, c:
+            c.execute("BEGIN IMMEDIATE")
+            hist=self._annual_read(c,self._catalog_push_history_key,[])
+            if fixed and self._annual_read(c,"annual_job_"+fixed,{}):
+                raise ValueError("existing recovery")
+            if any(h.get("fingerprint")==ident and h.get("status")=="running" for h in hist):
+                return {"success":True,"message":"此清单已保存，正在处理"}
+            if parent:
+                old=next(h for h in hist if h["id"]==parent)
+                if old.get("followup"):
+                    return {"success":False,"message":"已生成后续批次"}
+                old["followup"]=rid
+            self._annual_write(c,"annual_job_"+rid,job)
+            self._annual_write(c,self._catalog_push_history_key,[rec]+hist)
+        return {"success":True,"message":f"已保存 {len(keys)} 部，后台独立入队，可重启续推",
+                "data":{"queued_async":True,"pending":len(keys),"id":rid}}
 
-        rows_to_queue: List[Dict[str, Any]] = []
-        for did in raw_douban_ids:
-            row = db.get_movie_by_douban_id(did)
-            if row:
-                rows_to_queue.append(row)
-        for tid in raw_tmdb_ids:
-            row = db.get_movie_by_tmdb_id(tid)
-            if row and str(row["douban_id"]) not in {str(r["douban_id"]) for r in rows_to_queue}:
-                rows_to_queue.append(row)
+    def _api_catalog_queue_movies(self,payload:dict)->dict:
+        keys=[p+str(i).strip() for p,k in (("d","douban_ids"),("t","tmdb_ids"))
+              for i in payload.get(k) or [] if str(i).strip().isdigit()]
+        return self._annual_submit(keys,payload.get("push_meta") or {},bool(payload.get("priority")))
 
-        pending_rows: List[Dict[str, Any]] = []
-        for row in rows_to_queue:
-            if row.get("in_emby"):
-                skipped_emby += 1
-                continue
-            pending_rows.append(row)
-
-        def _flush_pairs(pairs: List[Tuple[Dict[str, Any], MediaInfo]], insert_offset: int) -> Tuple[int, int, int]:
-            nonlocal blocked_miss_ids
-            if not pairs:
-                return 0, 0, 0
-            f_added, f_dup, f_nr = 0, 0, 0
-            ts_iso = datetime.now().isoformat(timespec="seconds")
-            with self._queue_lock:
-                queue = self._load_download_queue()
-                existing_ids = {str(q.get("tmdb_id")) for q in queue}
-                new_entries = []
-                for row, mi in pairs:
-                    tid = int(mi.tmdb_id)
-                    if str(tid) in existing_ids:
-                        f_dup += 1
+    def _annual_control(self,payload,action):
+        rid=str(payload.get("record_id") or "")
+        with closing(self._annual_db()) as c,c:
+            c.execute("BEGIN IMMEDIATE")
+            hist=self._annual_read(c,self._catalog_push_history_key,[])
+            keep=[]
+            retry=None
+            for h in hist:
+                if action!="clear" and h.get("id")!=rid:
+                    keep.append(h)
+                    continue
+                if action=="resume":
+                    keep.append(h)
+                    if not h.get("durable"):
                         continue
-                    if str(tid) in blocked_miss_ids:
-                        f_nr += 1
-                        continue
-                    new_entries.append({
-                        "key": f"catalog:{tid}",
-                        "tmdb_id": tid,
-                        "douban_id": str(row.get("douban_id") or ""),
-                        "title": str(row.get("title") or mi.title or f"TMDB {tid}"),
-                        "year": str(row.get("year") or mi.year or ""),
-                        "poster": str(row.get("poster_url") or ""),
-                        "source": "catalog",
-                        "priority": priority,
-                        "status": "queued",
-                        "added_at": ts_iso,
-                        "created_at": ts_iso,
-                        "attempts": 0,
-                        "resource_misses": 0,
-                    })
-                    existing_ids.add(str(tid))
-                    f_added += 1
-                if new_entries:
-                    if priority:
-                        pos = min(insert_offset, len(queue))
-                        queue = queue[:pos] + new_entries + queue[pos:]
+                    if h["status"]=="done":
+                        retry=(self._annual_read(c,"annual_job_"+rid,{})["failed"],h)
                     else:
-                        queue = queue + new_entries
-                    self.save_data(self._download_queue_key, queue[:10000])
-            return f_added, f_dup, f_nr
+                        h.update(status="running",error="")
+                    continue
+                if h.get("durable") and h["status"]!="done":
+                    keep.append(h)
+                else:
+                    c.execute("DELETE FROM plugindata WHERE plugin_id=? AND key=?",
+                              ("SmartMoviePushTest","annual_job_"+h["id"]))
+            self._annual_write(c,self._catalog_push_history_key,keep)
+        if retry:
+            ids,h=retry
+            return self._annual_submit(ids,dict(h,source_label="映射重试"),h["priority"],rid)
+        return {"success":True,"message":"已更新，未完成的持久任务会保留"}
 
-        # 构建本次推送历史记录元数据
-        row_years = sorted({int(r.get("year")) for r in rows_to_queue if str(r.get("year") or "").isdigit()})
-        y_from = push_meta.get("year_from") if push_meta.get("year_from") not in (None, "") else (row_years[0] if row_years else "")
-        y_to = push_meta.get("year_to") if push_meta.get("year_to") not in (None, "") else (row_years[-1] if row_years else "")
-        rec_id = secrets.token_hex(6)
-        base_record = {
-            "id": rec_id,
-            "pushed_at": now_iso,
-            "source_label": str(push_meta.get("source_label") or "豆瓣片库"),
-            "year_from": y_from,
-            "year_to": y_to,
-            "top_n": push_meta.get("top_n"),
-            "min_votes": push_meta.get("min_votes"),
-            "sort": str(push_meta.get("sort") or ""),
-            "unowned_only": bool(push_meta.get("unowned_only", False)),
-            "priority": priority,
-            "selected_count": len(rows_to_queue),
-            "added_count": 0,
-            "skipped_emby": skipped_emby,
-            "skipped_dup": 0,
-            "skipped_no_resource": 0,
-            "failed_map": 0,
-            "status": "running" if len(pending_rows) > 30 else "done",
-        }
-        self._upsert_catalog_push_history(base_record)
+    def _annual_step(self, h, job, stop):
+        rid=h["id"]
+        todo,ready=job["todo"],job["ready"]
+        if not job["prepared"]:
+            rows=self._annual_rows(todo)
+            job["todo"]=todo=sorted(todo,key=lambda k:not bool(rows.get(k,{}).get("tmdb_id")))
+            job["prepared"]=True
+        start=time.monotonic()
+        batch=todo[:160]
+        rows=self._annual_rows(batch)
+        for key in batch:
+            if stop.is_set():
+                return
+            row=rows.get(key)
+            if row and row.get("in_emby"):
+                h["skipped_emby"]+=1
+            else:
+                try:
+                    mi=self._resolve_douban_to_mediainfo(self._catalog_row_to_mediainfo(row)) if row else None
+                    tid=int(mi.tmdb_id) if mi and mi.tmdb_id else 0
+                except Exception:
+                    tid=0
+                if tid:
+                    ready.append([key,tid])
+                else:
+                    job["failed"].append(key)
+                    h["failed_map"]+=1
+            del todo[0]
+            if time.monotonic()-start>=3:
+                break
+        if stop.is_set():
+            return
+        # No downloader, site or metadata requests inside the queue write lock.
+        selected=ready[:300]
+        if selected:
+            mapped=self._annual_rows([k for k,t in selected])
+            scope=self._scan_scope()
+            blocked={str(x.get("tmdb_id")) for x in self.get_data(self._search_misses_key) or []
+                     if isinstance(x,dict) and miss_policy.is_blocked(x,scope)}
+        locked=bool(selected) and self._queue_lock.acquire(timeout=0.3)
+        try:
+            with closing(self._annual_db()) as c,c:
+                c.execute("BEGIN IMMEDIATE")
+                hist=self._annual_read(c,self._catalog_push_history_key,[])
+                live=next((x for x in hist if x["id"]==rid),None)
+                if not live or live["status"]!="running" or stop.is_set():
+                    return
+                if locked:
+                    queue=self._annual_read(c,self._download_queue_key,[])
+                    seen={str(q.get("tmdb_id")) for q in queue}.union(job.get("seen",[]))
+                    entries=[]
+                    stamp=datetime.now().isoformat(timespec="seconds")
+                    for key,tid in selected:
+                        r=mapped.get(key)
+                        if not r:
+                            job["failed"].append(key)
+                            h["failed_map"]+=1
+                        elif r.get("in_emby"):
+                            h["skipped_emby"]+=1
+                        elif str(tid) in seen:
+                            h["skipped_dup"]+=1
+                        elif str(tid) in blocked:
+                            h["skipped_no_resource"]+=1
+                        else:
+                            seen.add(str(tid))
+                            entries.append(dict(key=f"catalog:{tid}",tmdb_id=tid,douban_id=str(r["douban_id"]),
+                                title=r.get("title") or f"TMDB {tid}",year=str(r.get("year") or ""),
+                                poster=r.get("poster_url") or "",source="catalog",priority=h["priority"],
+                                status="queued",added_at=stamp,created_at=stamp,attempts=0,resource_misses=0,
+                                annual_batch=rid))
+                        job.setdefault("seen",[]).append(str(tid))
+                    if entries:
+                        pos=len(queue)
+                        if h["priority"]:
+                            pos=max((i+1 for i,q in enumerate(queue) if q.get("annual_batch")==rid),default=0)
+                        queue[pos:pos]=entries
+                        self._annual_write(c,self._download_queue_key,queue)
+                        h["added_count"]+=len(entries)
+                    del ready[:len(selected)]
+                h.update(processed=h["selected_count"]-len(todo)-len(ready),staged=len(ready),
+                         status="running" if todo or ready else "done",error="",
+                         checkpoint=datetime.now().isoformat(timespec="seconds"))
+                if h["status"]=="done":
+                    job.pop("seen",None)
+                if h["processed"]!=sum(h[k] for k in ("added_count","skipped_dup","skipped_emby","skipped_no_resource","failed_map")):
+                    raise ValueError("annual progress")
+                live.update(h)
+                self._annual_write(c,"annual_job_"+rid,job)
+                self._annual_write(c,self._catalog_push_history_key,hist)
+        finally:
+            if locked:
+                self._queue_lock.release()
 
-        if len(pending_rows) > 30:
-            def _bg_queue_worker(work_rows: List[Dict[str, Any]], pre_skipped_emby: int) -> None:
-                bg_added, bg_dup, bg_nr, bg_fail = 0, 0, 0, 0
-                batch: List[Tuple[Dict[str, Any], MediaInfo]] = []
-                insert_pos = 0
-                self._append_plugin_log(
-                    "豆瓣片库",
-                    f"大批量推送已转后台分批入队：待处理 {len(work_rows)} 部（跳过已入库 {pre_skipped_emby} 部），每映射 20 部实时写入候选队列",
-                )
-                for row in work_rows:
-                    try:
-                        mi = self._resolve_douban_to_mediainfo(self._catalog_row_to_mediainfo(row))
-                    except Exception:
-                        mi = None
-                    if not mi or not mi.tmdb_id:
-                        bg_fail += 1
-                        continue
-                    batch.append((row, mi))
-                    if len(batch) >= 20:
-                        a, d, nr = _flush_pairs(batch, insert_pos)
-                        bg_added += a
-                        bg_dup += d
-                        bg_nr += nr
-                        insert_pos += a
-                        batch = []
-                        self._upsert_catalog_push_history({
-                            "id": rec_id,
-                            "added_count": bg_added,
-                            "skipped_dup": bg_dup,
-                            "skipped_no_resource": bg_nr,
-                            "failed_map": bg_fail,
-                            "status": "running",
-                        })
-                if batch:
-                    a, d, nr = _flush_pairs(batch, insert_pos)
-                    bg_added += a
-                    bg_dup += d
-                    bg_nr += nr
-                self._upsert_catalog_push_history({
-                    "id": rec_id,
-                    "added_count": bg_added,
-                    "skipped_dup": bg_dup,
-                    "skipped_no_resource": bg_nr,
-                    "failed_map": bg_fail,
-                    "status": "done",
-                })
-                self._append_plugin_log(
-                    "豆瓣片库",
-                    f"后台大批量入队完成：已加入等候 {bg_added} 部，跳过已入库 {pre_skipped_emby} 部，已在队列 {bg_dup} 部，无资源名单 {bg_nr} 部，映射失败 {bg_fail} 部",
-                )
+    def _annual_loop(self,stop):
+        import fcntl
+        logger.info("SmartMoviePushTest annual-1 / Codex 持久推送已启动")
+        delay=1
+        with open(Path(settings.CONFIG_PATH)/".smartmoviepushtest-annual.lock","a") as fd:
+            while not stop.wait(delay):
+                delay=2
+                try:
+                    fcntl.flock(fd,fcntl.LOCK_EX|fcntl.LOCK_NB)
+                except BlockingIOError:
+                    continue
+                try:
+                    with closing(self._annual_db()) as c:
+                        jobs=[h for h in self._annual_read(c,self._catalog_push_history_key,[])
+                              if h.get("durable") and h.get("status")=="running"]
+                    for h in jobs:
+                        if stop.is_set():return
+                        rid=h["id"]
+                        try:
+                            with closing(self._annual_db()) as c:
+                                job=self._annual_read(c,"annual_job_"+rid,{})
+                            self._annual_step(h,job,stop)
+                            delay=0.25 if job["todo"] or not job["ready"] else 1
+                        except sqlite3.OperationalError:
+                            raise
+                        except Exception as exc:
+                            logger.exception(f"年度榜 {rid} 暂停，已保存进度")
+                            with closing(self._annual_db()) as c,c:
+                                c.execute("BEGIN IMMEDIATE")
+                                history=self._annual_read(c,self._catalog_push_history_key,[])
+                                for old in history:
+                                    if old.get("id")==rid:
+                                        old.update(status="paused",error=type(exc).__name__)
+                                self._annual_write(c,self._catalog_push_history_key,history)
+                except Exception:
+                    logger.exception("年度榜处理暂缓，10 秒后重试")
+                    delay=10
+                finally:
+                    fcntl.flock(fd,fcntl.LOCK_UN)
 
-            threading.Thread(
-                target=_bg_queue_worker,
-                args=(pending_rows, skipped_emby),
-                daemon=True,
-                name="SmartMoviePushCatalogQueue",
-            ).start()
-            msg = f"数量较多（{len(pending_rows)} 部），已转后台每 20 部实时分批入队，几秒内候选队列就会开始增长并下载"
-            if skipped_emby:
-                msg += f"（已跳过已入库 {skipped_emby} 部）"
-            return {"success": True, "message": msg, "data": {"queued_async": True, "pending": len(pending_rows), "skipped_emby": skipped_emby}}
-
-        resolved_pairs: List[Tuple[Dict[str, Any], MediaInfo]] = []
-        for row in pending_rows:
-            mi = self._resolve_douban_to_mediainfo(self._catalog_row_to_mediainfo(row))
-            if not mi or not mi.tmdb_id:
-                failed_map += 1
-                continue
-            resolved_pairs.append((row, mi))
-        added, skipped_dup, skipped_no_resource = _flush_pairs(resolved_pairs, 0)
-        self._upsert_catalog_push_history({
-            "id": rec_id,
-            "added_count": added,
-            "skipped_dup": skipped_dup,
-            "skipped_no_resource": skipped_no_resource,
-            "failed_map": failed_map,
-            "status": "done",
-        })
-        if added:
-            self._append_plugin_log("豆瓣片库", f"已将 {added} 部豆瓣电影{'插队优先' if priority else ''}加入等候下载队列")
-        msg = f"已加入等候下载 {added} 部"
-        if skipped_emby:
-            msg += f"，跳过已入库 {skipped_emby} 部"
-        if skipped_dup:
-            msg += f"，已在队列 {skipped_dup} 部"
-        if skipped_no_resource:
-            msg += f"，跳过无资源名单 {skipped_no_resource} 部"
-        if failed_map:
-            msg += f"，TMDB 映射失败 {failed_map} 部"
-        return {"success": True, "message": msg, "data": {"added": added, "skipped_emby": skipped_emby, "skipped_dup": skipped_dup, "skipped_no_resource": skipped_no_resource, "failed_map": failed_map}}
 
     def _api_catalog_suppress_movie(self, payload: dict) -> dict:
         did = str(payload.get("douban_id") or "").strip()
@@ -3545,6 +3718,8 @@ class SmartMoviePushTest(_PluginBase):
         if "enabled" in payload:
             if not self._enabled:
                 self.stop_service()
+            else:
+                self._annual_start()
             try:
                 from app.scheduler import Scheduler
                 Scheduler().update_plugin_job(self.__class__.__name__)
@@ -3637,9 +3812,11 @@ class SmartMoviePushTest(_PluginBase):
         elif action == "catalog_queue_movies":
             return self._api_catalog_queue_movies(payload)
         elif action == "catalog_push_history_delete":
-            return self._api_catalog_push_history_delete(payload)
+            return self._annual_control(payload,"delete")
+        elif action == "catalog_resume_batch":
+            return self._annual_control(payload,"resume")
         elif action == "catalog_push_history_clear":
-            return self._api_catalog_push_history_clear()
+            return self._annual_control(payload,"clear")
         elif action == "catalog_suppress_movie":
             return self._api_catalog_suppress_movie(payload)
         elif action == "telegram_test":
@@ -3711,7 +3888,22 @@ class SmartMoviePushTest(_PluginBase):
     def get_dashboard(self, key: str, **kwargs):
         return None
 
+    def _annual_start(self):
+        with self._annual_start_lock:
+            prior=getattr(self,"_annual_stop",None)
+            if prior and not prior.is_set() and self._annual_worker.is_alive():
+                return
+            self._annual_stop=threading.Event()
+            self._annual_worker=threading.Thread(target=self._annual_loop,args=(self._annual_stop,),
+                daemon=True,name="SmartMoviePushAnnual")
+            self._annual_worker.start()
+
+    _annual_start_lock=threading.Lock()
+
     def stop_service(self):
+        with self._annual_start_lock:
+            if getattr(self,"_annual_stop",None):
+                self._annual_stop.set()
         self._stop_custom_telegram_bot()
         if self._scheduler:
             try:
@@ -4686,7 +4878,7 @@ class SmartMoviePushTest(_PluginBase):
                     ordered = ([entry for entry in queue if entry.get("source") == "annual"]
                                + new_entries
                                + [entry for entry in queue if entry.get("source") != "annual"])
-                    self.save_data(self._download_queue_key, ordered[:10000])
+                    self.save_data(self._download_queue_key, ordered)
                 self._monthly_batch_job["message"] = (
                     f"已登记 {self._monthly_batch_job['queued']} 部；{duplicates} 部已在随机/年度等候队列，"
                     f"当前年度下载 {self._active_download_counts(active_torrents)[0]}/{self._annual_max_active_downloads}；首页开启年度推送后再搜索资源")
@@ -5317,7 +5509,7 @@ class SmartMoviePushTest(_PluginBase):
         return alive
 
     def _save_no_resource(self, records: List[dict]) -> None:
-        self.save_data(self._no_resource_key, (records or [])[-2000:])
+        self.save_data(self._no_resource_key, (records or [])[-50000:])
 
     def _prune_ingested_no_resource(self, ingested_tmdb_ids: set) -> int:
         """自动从「新电影无资源 / 随机无资源」及失败记录中移除已经入库的影片。"""
@@ -5339,7 +5531,7 @@ class SmartMoviePushTest(_PluginBase):
                 kept_m = [r for r in misses if not (isinstance(r, dict) and str(r.get("tmdb_id") or "") in id_set)]
                 if len(kept_m) < len(misses):
                     removed = max(removed, len(misses) - len(kept_m))
-                    self.save_data(self._search_misses_key, kept_m[-2000:])
+                    self.save_data(self._search_misses_key, kept_m[-50000:])
         return removed
 
     @staticmethod
@@ -5786,7 +5978,7 @@ class SmartMoviePushTest(_PluginBase):
             record["is_new_movie"] = age_days < miss_policy.NEW_MOVIE_DAYS
             record["permanent"] = kind in (miss_policy.NO_RELEASE, miss_policy.FILTERED)
             records.append(record)
-            self.save_data(self._search_misses_key, records[-2000:])
+            self.save_data(self._search_misses_key, records[-50000:])
         # 写入无资源卡片列表（按上映 6 个月自动区分新电影无资源 / 老电影无资源）
         if add_to_no_resource_card and kind in (miss_policy.NO_RELEASE, miss_policy.FILTERED):
             with self._queue_lock:
@@ -6446,7 +6638,7 @@ class SmartMoviePushTest(_PluginBase):
             "created_at": datetime.now().isoformat(timespec="seconds"),
             "attempts": 0,
         })
-        self.save_data(self._download_queue_key, queue[-10000:])
+        self.save_data(self._download_queue_key, queue)
         logger.info(f"已加入顺序下载队列：{media.title_year}，当前等候 {len(queue)} 部")
         return True
 
@@ -6696,7 +6888,11 @@ class SmartMoviePushTest(_PluginBase):
             if not isinstance(torrent_content, bytes):
                 return False, "未取得可核对的种子文件，未自动下载"
             _, file_list = TorrentHelper().get_fileinfo_from_torrent_content(torrent_content)
-            preflight_error = validate_movie_files(file_list, media.year)
+            _t_obj = getattr(context, 'torrent_info', None)
+            _t_imdb = str(getattr(_t_obj, 'imdbid', '') or getattr(_t_obj, 'media_id', '') or '').strip().lower()
+            _m_imdb = str(getattr(media, 'imdb_id', '') or '').strip().lower()
+            _imdb_ok = bool(_m_imdb and _m_imdb.startswith('tt') and _t_imdb == _m_imdb)
+            preflight_error = validate_movie_files(file_list, media.year, imdb_matched=_imdb_ok)
             if preflight_error:
                 torrent_title = str(getattr(context.torrent_info, "title", "") or "")
                 self._append_plugin_log("种子预检拦截", f"{media.title_year}：{preflight_error}；{torrent_title}")
@@ -7418,11 +7614,80 @@ class SmartMoviePushTest(_PluginBase):
                 return source, result
         return None, None
 
+    def backfill_douban_tmdb_mappings(self, batch_size: int = 40) -> int:
+        """后台低速为豆瓣片库中未映射 TMDB ID 的影片补齐 tmdb_id，提升 Emby 匹配率与出队速度。"""
+        if not self._enabled:
+            return 0
+        try:
+            db = self._get_douban_db()
+            unmapped = db.list_unmapped_movies(limit=batch_size)
+        except Exception as err:
+            logger.debug(f"豆瓣片库 TMDB 映射补全跳过：{err}")
+            return 0
+        if not unmapped:
+            return 0
+        domain = str(getattr(settings, "TMDB_API_DOMAIN", "api.themoviedb.org") or "api.themoviedb.org").strip()
+        api_key = str(getattr(settings, "TMDB_API_KEY", "") or "").strip()
+        if not api_key:
+            return 0
+        mapped = 0
+        for row in unmapped:
+            title = str(row.get("title") or "").strip()
+            year = int(row.get("year") or 0)
+            did = str(row.get("douban_id") or "").strip()
+            if not title or not did:
+                continue
+            try:
+                params = {"api_key": api_key, "language": "zh-CN", "query": title, "include_adult": "false"}
+                if year >= 1900:
+                    params["year"] = year
+                res = RequestUtils(timeout=12, proxies=settings.PROXY).get_res(
+                    f"https://{domain}/3/search/movie", params=params
+                )
+                results = (res.json() or {}).get("results") if (res and res.status_code == 200) else []
+                if not results and year >= 1900:
+                    params.pop("year", None)
+                    res2 = RequestUtils(timeout=12, proxies=settings.PROXY).get_res(
+                        f"https://{domain}/3/search/movie", params=params
+                    )
+                    results = (res2.json() or {}).get("results") if (res2 and res2.status_code == 200) else []
+                best = None
+                norm_target = _normalize_douban_title(title)
+                for cand in (results or [])[:5]:
+                    c_rel = str(cand.get("release_date") or "")[:4]
+                    c_yr = int(c_rel) if c_rel.isdigit() else 0
+                    if year >= 1900 and c_yr >= 1900 and abs(c_yr - year) > 2:
+                        continue
+                    c_t = _normalize_douban_title(cand.get("title") or "")
+                    c_ot = _normalize_douban_title(cand.get("original_title") or "")
+                    if c_t == norm_target or c_ot == norm_target or not best:
+                        best = cand
+                        if c_t == norm_target:
+                            break
+                if best and best.get("id"):
+                    db.update_tmdb_mapping(
+                        douban_id=did,
+                        tmdb_id=int(best["id"]),
+                        original_title=str(best.get("original_title") or ""),
+                        release_date=str(best.get("release_date") or ""),
+                    )
+                    mapped += 1
+            except Exception:
+                pass
+            time.sleep(0.25)
+        if mapped:
+            logger.info(f"豆瓣片库后台补全 TMDB 映射完成：本轮新增映射 {mapped}/{len(unmapped)} 部")
+        return mapped
+
     def _delete_telegram_message(self, source: Optional[str], message_id: Any, chat_id: Any) -> bool:
         if source == "__custom_telegram__" and self._custom_telegram_bot and message_id:
             try:
                 return bool(self._custom_telegram_bot.delete_message(chat_id, int(message_id)))
             except Exception as err:
+                err_l = str(err).lower()
+                if "message to delete not found" in err_l or "message can't be deleted" in err_l:
+                    logger.debug(f"Telegram 旧消息已不存在或不可撤回，静默清理：{message_id}")
+                    return True
                 logger.warning(f"删除插件专用 Telegram 消息失败：{err}")
                 return False
         module = self._telegram_module()

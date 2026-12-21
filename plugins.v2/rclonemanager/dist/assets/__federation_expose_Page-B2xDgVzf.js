@@ -61,6 +61,20 @@ const state = ref({ tasks: [], stats: {}, transferring: [] });
 const busy = ref(false);
 const error = ref('');
 const transferDialog = ref(false);
+const updateDialog = ref(false);
+const updateBusy = ref(false);
+const updateInfo = ref(null);
+const updateErr = ref('');
+async function openUpdate() {
+  updateDialog.value = true; updateBusy.value = true; updateErr.value = ''; updateInfo.value = null;
+  try {
+    const r = await props.api.post('plugin/RcloneManager/update/check', {});
+    const d = r?.data || r;
+    if (d?.success) updateInfo.value = d.data;
+    else updateErr.value = d?.message || '检查更新失败';
+  } catch (e) { updateErr.value = e?.message || '检查更新失败'; }
+  finally { updateBusy.value = false; }
+}
 const transferLimit = ref(20);
 let timer;
 const unwrap = response => response?.data?.data ?? response?.data ?? response;
@@ -111,7 +125,11 @@ return (_ctx, _cache) => {
       _createElementVNode("div", null, [
         _createElementVNode("h2", null, [
           _cache[5] || (_cache[5] = _createTextVNode("Rclone Manager 控制台 ", -1)),
-          _createElementVNode("small", null, "v" + _toDisplayString(state.value.version || '0.3.3'), 1)
+          _createElementVNode("small", {
+            style: {"cursor":"pointer","text-decoration":"underline"},
+            title: "点击检查并更新到 GitHub 最新版",
+            onClick: openUpdate
+          }, "v" + _toDisplayString(state.value.version || '0.3.6') + " ↻", 1)
         ]),
         _cache[6] || (_cache[6] = _createElementVNode("p", null, "独立服务仍按原方式运行；此处只监控和开关。", -1))
       ]),
@@ -303,6 +321,6 @@ return (_ctx, _cache) => {
 }
 
 };
-const Page = /*#__PURE__*/_export_sfc(_sfc_main, [['__scopeId',"data-v-cdcfc3ae"]]);
+const Page = /*#__PURE__*/_export_sfc(_sfc_main, [['__scopeId',"data-v-bf5dd9bc"]]);
 
 export { Page as default };

@@ -24,7 +24,7 @@ def _normalize_http_url(value: Any) -> str:
 class EmbyNotifier(_PluginBase):
     plugin_name = "Emby 入库通知"
     plugin_desc = "查看独立 Emby Telegram 通知服务状态、任务统计，并一键进入管理控制台。"
-    plugin_version = "1.1.0"
+    plugin_version = "1.1.1"
     plugin_author = "kingsnakerrr"
     author_url = "https://github.com/kingsnakerrr/MoviePilot-EmbyNotifier"
     plugin_config_prefix = "embynotifier_"
@@ -199,6 +199,16 @@ class EmbyNotifier(_PluginBase):
                     ]},
                 ]} for label, value, color in cards
             ]},
+            {"component": "VCard", "props": {"variant": "outlined", "class": "mb-3"}, "content": [
+                {"component": "VCardTitle", "text": f"版本与更新（当前 v{self.plugin_version}）"},
+                {"component": "VCardText", "content": [
+                    {"component": "div", "props": {"class": "text-caption text-medium-emphasis mb-2"},
+                     "text": "支持通过 MoviePilot 插件市场一键更新，或点击下方按钮直接从 GitHub 拉取最新版代码（更新后重启 MoviePilot 生效）。"},
+                    {"component": "VBtn", "props": {"color": "info", "variant": "tonal", "prepend-icon": "mdi-cloud-download"},
+                     "events": {"click": {"api": "plugin/EmbyNotifier/update/apply", "method": "POST"}},
+                     "text": "一键更新到 GitHub 最新版"},
+                ]},
+            ]},
             {"component": "VCard", "props": {"variant": "outlined"}, "content": [
                 {"component": "VCardTitle", "text": "管理入口"},
                 {"component": "VCardText", "content": action_children},
@@ -211,9 +221,27 @@ class EmbyNotifier(_PluginBase):
     def get_command() -> List[Dict[str, Any]]:
         return []
 
-    @staticmethod
-    def get_api() -> List[Dict[str, Any]]:
-        return []
+    def get_api(self) -> List[Dict[str, Any]]:
+        return [
+            {"path": "/update/check", "endpoint": self._api_update_check, "methods": ["GET", "POST"], "auth": "bear", "summary": "检查 GitHub 更新"},
+            {"path": "/update/apply", "endpoint": self._api_update_apply, "methods": ["POST"], "auth": "bear", "summary": "一键更新到 GitHub 最新版"},
+        ]
+
+    def _api_update_check(self) -> dict:
+        from .self_updater import check_github_update
+        try:
+            return {"success": True, "data": check_github_update("EmbyNotifier", self.plugin_version)}
+        except Exception as e:
+            return {"success": False, "message": f"检查更新失败：{e}"}
+
+    def _api_update_apply(self) -> dict:
+        from .self_updater import apply_github_update
+        import os
+        try:
+            res = apply_github_update("embynotifier", os.path.dirname(os.path.abspath(__file__)))
+            return {"success": True, **res}
+        except Exception as e:
+            return {"success": False, "message": f"更新失败：{e}"}
 
     def get_service(self) -> List[Dict[str, Any]]:
         return []

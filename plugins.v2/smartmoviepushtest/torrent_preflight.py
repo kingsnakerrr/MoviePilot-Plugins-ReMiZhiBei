@@ -35,7 +35,7 @@ def _is_multipart_single_movie(videos) -> bool:
     return all(_SPLIT_PART_RE.search(path.stem) for path in videos)
 
 
-def validate_movie_files(paths, expected_year=None):
+def validate_movie_files(paths, expected_year=None, imdb_matched=False):
     """返回拒绝原因；不能确定是单部电影时保守拒绝。"""
     if not paths:
         return "种子文件清单为空，无法在下载前核对"
@@ -78,6 +78,7 @@ def validate_movie_files(paths, expected_year=None):
         year = 0
     if year:
         years = _extract_years(videos[0].name)
-        if years and all(abs(value - year) > 1 for value in years):
+        max_diff = 3 if imdb_matched else 2
+        if years and all(abs(value - year) > max_diff for value in years):
             return f"正片文件年份 {years[0]} 与目标 {year} 不符，未自动下载"
     return None

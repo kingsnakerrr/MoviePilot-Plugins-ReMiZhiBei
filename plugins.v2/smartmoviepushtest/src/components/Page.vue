@@ -689,11 +689,28 @@ const annualChartForm = ref({
   sort: 'score_desc',
   min_votes: 5000,
   unowned_only: false,
+  country: 'ALL',
+  genre: 'all',
+  apply_excluded_countries: true,
 })
 const annualChartYears = ref([])
 const annualChartTotal = ref(0)
 const annualChartBusy = ref(false)
 const annualChartSelected = ref([])
+
+function isItemSelectable(item) {
+  if (!item || item.in_emby) return false
+  return item.live_status !== 'downloading' && item.live_status !== 'queued'
+}
+
+function liveStatusLabel(item) {
+  const st = item?.live_status
+  if (st === 'downloading') return '下载中'
+  if (st === 'queued') return '排队中'
+  if (st === 'no_resource') return '无资源'
+  if (st === 'suppressed') return '不再推'
+  return ''
+}
 
 async function loadAnnualCharts() {
   if (!accessToken.value) return
@@ -709,6 +726,9 @@ async function loadAnnualCharts() {
       sort: annualChartForm.value.sort || 'score_desc',
       min_votes: Number(annualChartForm.value.min_votes || 0),
       unowned_only: Boolean(annualChartForm.value.unowned_only),
+      country: annualChartForm.value.country || 'ALL',
+      genre: annualChartForm.value.genre || 'all',
+      apply_excluded_countries: Boolean(annualChartForm.value.apply_excluded_countries),
     })
     const body = envelope(response)
     if (body?.success === false) {
@@ -718,6 +738,8 @@ async function loadAnnualCharts() {
     const d = body?.data || {}
     annualChartYears.value = d.years || []
     annualChartTotal.value = Number(d.total_items || 0)
+    if (Array.isArray(d.countries) && d.countries.length) catalogCountries.value = d.countries
+    if (Array.isArray(d.genres) && d.genres.length) catalogGenres.value = d.genres
   } finally {
     annualChartBusy.value = false
   }
@@ -737,7 +759,7 @@ function selectAllAnnualChartUnowned() {
   const ids = []
   for (const grp of annualChartYears.value) {
     for (const it of (grp.items || [])) {
-      if (!it.in_emby && it.douban_id) ids.push(String(it.douban_id))
+      if (isItemSelectable(it) && it.douban_id) ids.push(String(it.douban_id))
     }
   }
   annualChartSelected.value = Array.from(new Set([...annualChartSelected.value, ...ids]))
@@ -913,7 +935,7 @@ function toggleCatalogSelect(item) {
 }
 
 function selectCatalogPageUnowned() {
-  const ids = catalogItems.value.filter(i => !i.in_emby).map(i => String(i.douban_id || i.tmdb_id))
+  const ids = catalogItems.value.filter(i => isItemSelectable(i)).map(i => String(i.douban_id || i.tmdb_id))
   catalogSelected.value = Array.from(new Set([...catalogSelected.value, ...ids]))
 }
 
@@ -1517,7 +1539,6 @@ onUnmounted(() => {
     <div class="page-switcher mb-4">
       <div class="page-switcher-tabs" role="tablist" aria-label="插件页面">
         <VBtn :variant="activePage === 'random' ? 'flat' : 'text'" :color="activePage === 'random' ? 'primary' : undefined" role="tab" :aria-selected="activePage === 'random'" @click="switchPage('random')">随机下载</VBtn>
-        <VBtn :variant="activePage === 'annual' ? 'flat' : 'text'" :color="activePage === 'annual' ? 'primary' : undefined" role="tab" :aria-selected="activePage === 'annual'" @click="switchPage('annual')">按年下载</VBtn>
         <VBtn :variant="activePage === 'catalog' ? 'flat' : 'text'" :color="activePage === 'catalog' ? 'primary' : undefined" role="tab" :aria-selected="activePage === 'catalog'" @click="switchPage('catalog')">电影片库</VBtn>
         <VBtn :variant="activePage === 'charts' ? 'flat' : 'text'" :color="activePage === 'charts' ? 'primary' : undefined" role="tab" :aria-selected="activePage === 'charts'" @click="switchPage('charts'); if (!annualChartYears.length) loadAnnualCharts()">年度榜单</VBtn>
         <VBtn :variant="activePage === 'telegram' ? 'flat' : 'text'" :color="activePage === 'telegram' ? 'primary' : undefined" role="tab" :aria-selected="activePage === 'telegram'" @click="switchPage('telegram')">Telegram 设置</VBtn>
@@ -1618,7 +1639,7 @@ onUnmounted(() => {
         <VCol cols="6" md="3"><VTextField v-model.number="pushForm.min_score" label="全局兜底豆瓣分" type="number" :min="0" :max="10" :step="0.1" density="compact" hint="默认 6 分；提高后候选更少但平均质量更高" persistent-hint /></VCol>
         <VCol cols="6" md="3"><VTextField v-model.number="pushForm.min_votes" label="全局兜底评价人数" type="number" :min="0" :max="100000" density="compact" hint="0 为不限制；应用于随机下载全部分组" persistent-hint /></VCol>
         <VCol cols="12" md="3"><VSelect v-model="pushForm.site_ids" :items="summary.site_options || []" item-title="title" item-value="value" label="资源搜索站点（可多选）" multiple chips closable-chips density="compact" hint="读取 MoviePilot 已配置站点" persistent-hint /></VCol>
-        <VCol cols="12" md="6"><VCombobox v-model="pushForm.excluded_countries" :items="summary.country_options || []" label="排除国家/地区（可多选或手输，自动选片跳过）" multiple chips closable-chips density="compact" hint="随机/按年自动下载自动跳过所选国家电影（默认排除印度）；手动订阅或海报墙手动发送不受限" persistent-hint /></VCol>
+        <VCol cols="12" md="6"><VCombobox v-model="pushForm.excluded_countries" :items="summary.country_options || []" label="排除国家/地区（可多选或手输，自动选片跳过）" multiple chips closable-chips density="compact" hint="随机自动下载与年度榜单默认跳过所选国家电影（默认排除印度）；海报墙手动发送不受限" persistent-hint /></VCol>
         <VCol cols="6" md="3"><VTextField v-model.number="pushForm.queue_pause_threshold" label="等候队列保护上限（部，默认 100）" type="number" :min="0" :max="5000" density="compact" hint="等候队列 ≥ 此值时跳过整点随机推送（不关开关），降至以下自动恢复；0 不限" persistent-hint /></VCol>
       </VRow>
       <div class="d-flex flex-wrap ga-2">
@@ -1634,49 +1655,6 @@ onUnmounted(() => {
     </VCard>
     </div>
 
-    <div v-else-if="activePage === 'annual'" class="page-panel" role="tabpanel">
-    <VCard variant="outlined" class="pa-4 mb-0">
-      <div class="text-h6 mb-1">按年份筛选电影</div>
-      <div class="text-caption text-medium-emphasis mb-3">选定年份后扫描全年；勾选影片只加入年度待下载候选。开启推送后每分钟检查年度空位并自动补位，年度与随机下载名额独立；最多保存 5 个扫描任务。</div>
-      <VRow dense class="mb-3 annual-status-row">
-        <VCol cols="12" sm="3"><VCard variant="tonal" color="info" class="pa-4 h-100 list-card status-card" @click="openActive('annual')"><div class="d-flex justify-space-between align-center"><div><div class="text-caption">年度正在下载</div><div class="text-h6 font-weight-bold">{{ annualActiveItems.length }}</div><div class="text-caption mt-1">年度占用 {{ summary.annual_occupied_download_slots || 0 }}/{{ summary.annual_max_active_downloads || 5 }}</div></div><VIcon icon="mdi-chevron-right" /></div></VCard></VCol>
-        <VCol cols="12" sm="3"><VCard variant="tonal" color="secondary" class="pa-4 h-100 list-card status-card" @click="openQueue('annual')"><div class="d-flex justify-space-between align-center"><div><div class="text-caption">年度待下载候选</div><div class="text-h6 font-weight-bold">{{ annualQueueItems.length }}</div></div><VIcon icon="mdi-chevron-right" /></div></VCard></VCol>
-        <VCol cols="12" sm="3"><VCard variant="tonal" color="warning" class="pa-4 h-100 list-card status-card" @click="openNoResource('annual')"><div class="d-flex justify-space-between align-center"><div><div class="text-caption">年度无资源</div><div class="text-h6 font-weight-bold">{{ annualNoResourceItems.length }}</div></div><VIcon icon="mdi-chevron-right" /></div></VCard></VCol>
-        <VCol cols="12" sm="3"><VCard variant="tonal" color="primary" class="pa-4 h-100 list-card status-card" @click="openHistory('annual')"><div class="d-flex justify-space-between align-center"><div><div class="text-caption">年度下载记录</div><div class="text-h6 font-weight-bold">{{ summary.annual_history_count || 0 }}</div></div><VIcon icon="mdi-chevron-right" /></div></VCard></VCol>
-      </VRow>
-      <div class="monthly-task-row pa-3 mb-3">
-        <div class="d-flex flex-wrap align-center ga-3">
-          <VTextField v-model.number="annualDispatchForm.annual_dispatch_count" label="年度每分钟最多新增（部）" type="number" min="1" max="50" density="comfortable" hide-details style="max-width: 230px" />
-          <VTextField v-model.number="annualDispatchForm.annual_max_active_downloads" label="年度同时下载上限（部）" type="number" min="1" max="50" density="comfortable" hide-details style="max-width: 220px" />
-          <VBtn variant="tonal" :loading="loading" @click="saveAnnualDispatchSettings">保存年度设置</VBtn>
-          <VBtn v-if="!summary.annual_dispatch_enabled" color="success" :disabled="!controlForm.enabled" :loading="loading" @click="triggerAnnualDispatch('annual_dispatch_start')">启动推送下载</VBtn>
-          <template v-else>
-            <VBtn color="warning" variant="tonal" :loading="loading" @click="runAction('annual_dispatch_pause')">暂停年度推送</VBtn>
-            <VBtn color="success" variant="tonal" :disabled="!annualQueueItems.length" :loading="loading" @click="triggerAnnualDispatch('annual_dispatch_now')">立即补位</VBtn>
-          </template>
-          <VBtn color="info" variant="tonal" @click="openLogs('annual')">查看年度日志</VBtn>
-        </div>
-        <div class="text-caption text-medium-emphasis mt-2">{{ summary.annual_dispatch_enabled ? '年度推送已开启' : '年度推送已暂停' }}；每分钟检查空位，单次最多新增 {{ summary.annual_dispatch_count || 5 }} 部。年度占用 {{ summary.annual_occupied_download_slots || 0 }}/{{ summary.annual_max_active_downloads || 5 }}，随机/其他占用 {{ summary.non_annual_occupied_download_slots || 0 }}/{{ summary.max_active_downloads || 10 }}；两边名额互不挤占，硬盘保护与同片去重仍生效。</div>
-        <VAlert v-if="latestAnnualLog" class="mt-3" :type="latestAnnualLog.level === 'error' ? 'error' : latestAnnualLog.level === 'warning' ? 'warning' : 'info'" variant="tonal" density="compact">{{ latestAnnualLog.category }}：{{ logPreview(latestAnnualLog.message) }} · {{ formatLogTime(latestAnnualLog.created_at) }}</VAlert>
-        <VAlert v-if="Number(summary.site_cooldown_until) * 1000 > Date.now()" class="mt-3" type="warning" variant="tonal" density="compact">PT 站点限流中，暂停搜索至 {{ formatRunTime(Number(summary.site_cooldown_until) * 1000) }}；候选保留，冷却后自动继续。</VAlert>
-      </div>
-      <div class="d-flex flex-wrap align-center ga-3 mt-3 mb-2">
-        <VCombobox v-model="archiveYear" :items="archiveYearOptions" label="选择或输入年份" type="number" density="compact" hide-details class="monthly-year-select">
-          <template #item="{ props: listProps, item }">
-            <VListItem v-bind="listProps">
-              <template #append><span class="year-option-badge" :class="`text-${yearScanBadge(item.raw).color}`">{{ yearScanBadge(item.raw).text }}</span></template>
-            </VListItem>
-          </template>
-        </VCombobox>
-        <VBtn color="primary" variant="tonal" size="large" :disabled="Number(archiveYear) < 1900 || Number(archiveYear) > new Date().getFullYear()" @click="openMonthlyArchive(annualEntry)">{{ annualEntry.latest || annualEntry.tasks.length ? '查看年度名单' : '扫描这一年' }}</VBtn>
-        <VBtn color="success" variant="tonal" size="large" @click="catalogFilter.year = String(archiveYear || ''); openCatalogWall()">从本地片库按年浏览</VBtn>
-      </div>
-      <VAlert v-if="annualEntry.scanTask" type="info" variant="tonal" density="compact" class="mt-3">{{ annualEntry.scanTask.scan_progress || '全年扫描中' }}</VAlert>
-      <VAlert v-if="annualEntry.failedTask" type="error" variant="tonal" density="compact" class="mt-3">{{ annualEntry.failedTask.scan_error || '扫描中断，请查看年度日志后重试' }}</VAlert>
-      <VAlert v-if="annualEntry.latest" type="info" variant="tonal" density="compact" class="mt-3">年度片单缓存：{{ archiveYear }} 年已保存 {{ annualEntry.movies }} 部电影，已扫描 {{ annualEntry.scans }} 次。<span v-if="annualEntry.latest.scanned_at"> · 最近扫描 {{ formatRunTime(annualEntry.latest.scanned_at) }}</span></VAlert>
-    </VCard>
-    </div>
-
     <div v-else-if="activePage === 'catalog'" class="page-panel" role="tabpanel">
     <VCard variant="outlined" class="pa-4 mb-0">
       <div class="d-flex flex-wrap align-center justify-space-between ga-2 mb-1">
@@ -1687,7 +1665,7 @@ onUnmounted(() => {
           <VBtn variant="tonal" color="info" :loading="catalogBusyAction === 'backup'" @click="backupCatalogDb">{{ catalogBusyAction === 'backup' ? '备份中…' : '备份数据库' }}</VBtn>
         </div>
       </div>
-      <div class="text-caption text-medium-emphasis mb-3">数据持久化在 /config/smartmoviepush_catalog.db（升级不丢失，仅存元数据、海报走 CDN 懒加载）；已兼容 Emby 与 YiYi Media，每 10 分钟自动核对新增与删除并在海报右上角打圆圈标。</div>
+      <div class="text-caption text-medium-emphasis mb-3">数据持久化在 /config/smartmoviepush_douban_test.db（升级不丢失，仅存元数据、海报走 CDN 懒加载）；已兼容 Emby 与 YiYi Media，每 10 分钟自动核对新增与删除并在海报右上角打圆圈标。</div>
       <div class="d-flex flex-wrap align-center ga-2 mb-3">
         <VChip size="small" variant="tonal" color="primary">总收录 {{ catalogStats.total || 0 }} 部</VChip>
         <VChip size="small" variant="tonal" color="success">已入库 {{ catalogStats.in_emby || 0 }} 部</VChip>
@@ -1757,8 +1735,11 @@ onUnmounted(() => {
         <VTextField v-model.number="annualChartForm.year_to" label="结束年份" type="number" :min="1950" :max="2030" density="compact" hide-details class="catalog-field-sm" />
         <VSelect v-model="annualChartForm.top_n" :items="[50, 100, 200, 300, 400, 500, 1000]" label="每年 Top 数量" density="compact" hide-details class="catalog-field-sm" @update:model-value="loadAnnualCharts" />
         <VSelect v-model="annualChartForm.sort" :items="[{ title: '豆瓣高分榜', value: 'score_desc' }, { title: '豆瓣热门榜', value: 'votes_desc' }]" item-title="title" item-value="value" label="榜单类型" density="compact" hide-details class="catalog-field-sm" @update:model-value="loadAnnualCharts" />
+        <VSelect v-model="annualChartForm.country" :items="catalogCountries" item-title="title" item-value="value" label="地区" density="compact" hide-details class="catalog-field-sm" @update:model-value="loadAnnualCharts" />
+        <VSelect v-model="annualChartForm.genre" :items="catalogGenres" item-title="title" item-value="value" label="类型" density="compact" hide-details class="catalog-field-sm" @update:model-value="loadAnnualCharts" />
         <VTextField v-model.number="annualChartForm.min_votes" label="最低评价人数" type="number" :min="0" :step="1000" density="compact" hide-details class="catalog-field-sm" />
         <VSwitch v-model="annualChartForm.unowned_only" label="仅看未入库" color="success" density="compact" hide-details @update:model-value="loadAnnualCharts" />
+        <VSwitch v-model="annualChartForm.apply_excluded_countries" label="过滤排除地区" color="warning" density="compact" hide-details @update:model-value="loadAnnualCharts" />
         <VBtn color="primary" variant="flat" :loading="annualChartBusy" @click="loadAnnualCharts">{{ annualChartBusy ? '加载中…' : '查询榜单' }}</VBtn>
       </div>
       <div class="d-flex flex-wrap align-center justify-space-between ga-2 mb-4">
@@ -1776,7 +1757,7 @@ onUnmounted(() => {
         <div v-for="grp in annualChartYears" :key="grp.year">
           <div class="d-flex align-center ga-2 mb-2">
             <VChip color="primary" variant="flat" size="small">{{ grp.year }} 年度电影榜单</VChip>
-            <span class="text-caption text-medium-emphasis">Top {{ grp.count }}</span>
+            <span class="text-caption text-medium-emphasis">{{ annualChartForm.unowned_only ? `未入库 ${grp.count} / Top ${grp.raw_top_count || grp.count}` : `Top ${grp.count}` }}</span>
           </div>
           <div class="mp-poster-grid">
             <div v-for="item in grp.items" :key="item.douban_id" class="mp-poster-card" :class="{ 'mp-poster-selected': annualChartSelected.includes(String(item.douban_id)) }" @click="openCatalogDetail(item)">
@@ -1787,6 +1768,7 @@ onUnmounted(() => {
               </div>
               <span class="mp-badge-left">#{{ item.rank }}</span>
               <span class="mp-badge-score">{{ Number(item.vote_average || 0).toFixed(1) }}·{{ formatVotesShort(item.vote_count) }}</span>
+              <span v-if="liveStatusLabel(item)" class="mp-status-pill" :class="`mp-status-${item.live_status}`">{{ liveStatusLabel(item) }}</span>
               <span v-if="item.in_emby" class="mp-emby-circle" title="已在媒体库入库">✓</span>
               <button v-else type="button" class="mp-select-circle" :class="{ active: annualChartSelected.includes(String(item.douban_id)) }" @click.stop="toggleAnnualChartSelect(item.douban_id)">
                 <span v-if="annualChartSelected.includes(String(item.douban_id))">✓</span>
@@ -2163,6 +2145,7 @@ onUnmounted(() => {
               </div>
               <span class="mp-badge-left">{{ item.origin_country ? item.origin_country.split(',')[0] : '电影' }}</span>
               <span class="mp-badge-score" :title="`豆瓣 ${Number(item.vote_average || 0).toFixed(1)} 分 · ${item.vote_count || 0} 人评价`">{{ Number(item.vote_average || 0).toFixed(1) }}·{{ formatVotesShort(item.vote_count) }}</span>
+              <span v-if="liveStatusLabel(item)" class="mp-status-pill" :class="`mp-status-${item.live_status}`">{{ liveStatusLabel(item) }}</span>
               <span v-if="item.in_emby" class="mp-emby-circle" title="已在媒体库入库">✓</span>
               <button v-else type="button" class="mp-select-circle" :class="{ active: catalogSelected.includes(String(item.douban_id)) }" :title="catalogSelected.includes(String(item.douban_id)) ? '取消勾选' : '勾选加入下载'" @click.stop="toggleCatalogSelect(item)">
                 <span v-if="catalogSelected.includes(String(item.douban_id))">✓</span>
@@ -2201,6 +2184,9 @@ onUnmounted(() => {
               <div class="d-flex flex-wrap align-center ga-2 mb-2">
                 <VChip size="small" color="primary" variant="flat">★ {{ Number(catalogDetail.vote_average || 0).toFixed(1) }}（{{ catalogDetail.vote_count || 0 }} 人）</VChip>
                 <VChip v-if="catalogDetail.in_emby" size="small" color="success" variant="flat">✓ 已在媒体库入库</VChip>
+                <VChip v-else-if="catalogDetail.live_status === 'downloading'" size="small" color="info" variant="flat">正在下载</VChip>
+                <VChip v-else-if="catalogDetail.live_status === 'queued'" size="small" color="primary" variant="flat">已在等候队列</VChip>
+                <VChip v-else-if="catalogDetail.live_status === 'no_resource'" size="small" color="warning" variant="flat">暂无资源</VChip>
                 <VChip v-else size="small" color="secondary" variant="tonal">未入库</VChip>
                 <VChip v-if="catalogDetail.origin_country" size="small" variant="tonal">{{ catalogDetail.origin_country }}</VChip>
                 <VChip v-if="catalogDetail.genres" size="small" variant="tonal">{{ catalogDetail.genres }}</VChip>
@@ -2402,6 +2388,11 @@ onUnmounted(() => {
 .mp-badge-left { position: absolute; left: 7px; top: 7px; padding: 1px 7px; border-radius: 999px; font-size: 11px; font-weight: 700; color: #fff; background: rgba(59, 130, 246, .88); backdrop-filter: blur(4px); z-index: 2; line-height: 1.5; }
 .mp-badge-score { position: absolute; right: 30px; top: 7px; padding: 1px 5px; border-radius: 999px; font-size: 10px; white-space: nowrap; font-weight: 700; color: #fff; background: rgba(139, 92, 246, .92); backdrop-filter: blur(4px); z-index: 2; line-height: 1.5; }
 .mp-emby-circle { position: absolute; right: 6px; top: 6px; width: 21px; height: 21px; border-radius: 50%; background: #22c55e; color: #fff; font-size: 12px; font-weight: 800; display: flex; align-items: center; justify-content: center; box-shadow: 0 1px 5px rgba(0, 0, 0, .5); border: 2px solid rgba(255, 255, 255, .95); z-index: 3; }
+.mp-status-pill { position: absolute; left: 6px; bottom: 6px; padding: 1px 7px; border-radius: 999px; font-size: 10px; font-weight: 700; color: #fff; z-index: 3; line-height: 1.5; box-shadow: 0 1px 4px rgba(0,0,0,.45); }
+.mp-status-downloading { background: rgba(14, 165, 233, .92); }
+.mp-status-queued { background: rgba(99, 102, 241, .92); }
+.mp-status-no_resource { background: rgba(245, 158, 11, .92); }
+.mp-status-suppressed { background: rgba(239, 68, 68, .92); }
 .mp-select-circle { position: absolute; right: 6px; top: 6px; width: 21px; height: 21px; border-radius: 50%; background: rgba(0, 0, 0, .45); color: #fff; font-size: 11px; font-weight: 700; display: flex; align-items: center; justify-content: center; border: 1.5px solid rgba(255, 255, 255, .75); cursor: pointer; padding: 0; z-index: 3; opacity: .75; transition: opacity .15s ease, background .15s ease; }
 .mp-poster-card:hover .mp-select-circle, .mp-select-circle.active { opacity: 1; }
 .mp-select-circle.active { background: #3b82f6; border-color: #fff; }

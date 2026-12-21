@@ -52,7 +52,7 @@ class SmartTVPush(_PluginBase):
     plugin_name = "智能下载电视剧资源_惹咪之北"
     plugin_desc = "电视剧与日韩欧美动漫推荐、单集补缺和入库查重。"
     plugin_icon = "Telegram_A.png"
-    plugin_version = "0.3.14"
+    plugin_version = "0.3.15"
     plugin_author = "kingsnakerrr"
     author_url = "https://github.com/kingsnakerrr"
     plugin_config_prefix = "smarttvpush_"
@@ -317,6 +317,8 @@ class SmartTVPush(_PluginBase):
             {"path": "/catalog/subscribe", "endpoint": self._api_catalog_subscribe, "methods": ["POST"], "auth": "bear"},
             {"path": "/telegram/check", "endpoint": self._api_telegram_check, "methods": ["POST"], "auth": "bear"},
             {"path": "/anilist/check", "endpoint": self._api_anilist_check, "methods": ["POST"], "auth": "bear"},
+            {"path": "/update/check", "endpoint": self._api_update_check, "methods": ["POST"], "auth": "bear"},
+            {"path": "/update/apply", "endpoint": self._api_update_apply, "methods": ["POST"], "auth": "bear"},
         ]
 
     def get_service(self) -> List[Dict[str, Any]]:
@@ -1743,3 +1745,20 @@ class SmartTVPush(_PluginBase):
             self._log(lane, f"{record['title']} 手动确认，已提交完整季度：{summary}")
             return {"success": True, "message": f"已提交 MoviePilot 下载队列：{summary}",
                     "download_id": str(download_id)}
+
+
+    def _api_update_check(self) -> dict:
+        from .self_updater import check_github_update
+        try:
+            return {"success": True, "data": check_github_update("SmartTVPush", self.plugin_version)}
+        except Exception as e:
+            return {"success": False, "message": f"检查更新失败：{e}"}
+
+    def _api_update_apply(self) -> dict:
+        from .self_updater import apply_github_update
+        import os
+        try:
+            res = apply_github_update("smarttvpush", os.path.dirname(os.path.abspath(__file__)))
+            return {"success": True, **res}
+        except Exception as e:
+            return {"success": False, "message": f"更新失败：{e}"}
