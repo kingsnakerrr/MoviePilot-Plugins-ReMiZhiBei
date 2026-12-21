@@ -13,7 +13,6 @@
 | **📺 智能下载电视剧资源_惹咪之北** | `SmartTVPush` | `v0.3.15` | **剧集与动漫智能选片下载与缺集补全**。独立于电影插件，支持完整季度核验、缺集扫描、动漫目录浏览、硬盘空间保护、专属 Telegram 按钮联动与一键更新。 | [查看说明](./plugins.v2/smarttvpush/README.md) |
 | **☁️ Rclone Manager 控制台** | `RcloneManager` | `v0.3.6` | **MoviePilot 内嵌 Rclone Manager 监控与启停控制台**。实时查看上传队列、传输速率与进度条，一键启停服务与跳转原管理界面，内置一键更新。 | [查看说明](./plugins.v2/rclonemanager/README.md) |
 | **🔔 Emby 入库通知** | `EmbyNotifier` | `v1.1.1` | **Emby / YiYiMedia 入库 Webhook 通知联动面板**。在 MP 内实时查看通知服务状态、已启用媒体库任务与最近 Webhook 记录，内置一键更新。 | [查看说明](./plugins.v2/embynotifier/README.md) |
-| **🧪 智能下载电影资源_惹咪之北_测试** | `SmartMoviePushTest` | `v1.2.23` | `SmartMoviePush` 的并行测试分支（与正式版保持同步），用于新功能灰度验证。 | [查看说明](./plugins.v2/smartmoviepushtest/README.md) |
 
 ---
 
