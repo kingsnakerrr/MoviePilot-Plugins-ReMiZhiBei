@@ -408,11 +408,12 @@ function channelBadge(m){
 }
 
 function switchTab(name){
-  document.querySelectorAll('.tab').forEach(b => b.classList.toggle('active', b.dataset.tab === name));
+  if (!name) return;
+  document.querySelectorAll('.tab[data-tab]').forEach(b => b.classList.toggle('active', b.dataset.tab === name));
   document.querySelectorAll('.section').forEach(s => s.classList.toggle('active', s.id === 'sec-' + name));
   if (name === 'logs') loadLogs();
 }
-document.querySelectorAll('.tab').forEach(b => b.onclick = () => switchTab(b.dataset.tab));
+document.querySelectorAll('.tab[data-tab]').forEach(b => b.onclick = () => switchTab(b.dataset.tab));
 
 function openModal(id){ document.getElementById(id).classList.add('open'); }
 function closeModal(id){ document.getElementById(id).classList.remove('open'); }
