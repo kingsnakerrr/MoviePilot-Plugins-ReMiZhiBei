@@ -156,6 +156,26 @@ def compute_md5(file_path: str) -> str:
     return h.hexdigest()
 
 
+def ensure_remote_dir(key_path: str, impersonate: str, drive_id: str, remote_dir: str) -> None:
+    """Create remote directory once before concurrent uploads into the same movie folder to avoid GD duplicate dirs."""
+    remote_dir = remote_dir.strip("/")
+    if not remote_dir:
+        return
+    conf = _write_temp_rclone_conf(key_path, impersonate, drive_id=drive_id, scope="drive")
+    try:
+        subprocess.run(
+            ["rclone", "--config", conf, "mkdir", f"gd:{remote_dir}", "--retries", "2"],
+            capture_output=True, text=True, timeout=30,
+        )
+    except Exception:
+        pass
+    finally:
+        try:
+            os.unlink(conf)
+        except OSError:
+            pass
+
+
 def verify_remote_file(key_path: str, impersonate: str, drive_id: str, remote_rel: str, expected_size: int, expected_md5: str = "") -> Tuple[bool, bool, str]:
     conf = _write_temp_rclone_conf(key_path, impersonate, drive_id=drive_id, scope="drive")
     try:
@@ -166,25 +186,33 @@ def verify_remote_file(key_path: str, impersonate: str, drive_id: str, remote_re
         else:
             name = remote_rel
             target = "gd:"
-        res = subprocess.run(
-            ["rclone", "--config", conf, "lsjson", target, "--files-only", "--hash-type", "md5", "--retries", "2"],
-            capture_output=True, text=True, timeout=60,
-        )
-        if res.returncode != 0:
-            return False, False, f"云端校验读取失败: {res.stderr.strip()[:120]}"
-        items = [x for x in json.loads(res.stdout or "[]") if not x.get("IsDir") and x.get("Name") == name]
-        if not items:
-            return False, False, "云端未找到目标文件"
-        item = items[0]
-        rsize = int(item.get("Size") or -1)
-        if rsize != expected_size:
-            return False, False, f"大小不一致 (本地 {expected_size} vs 云端 {rsize})"
-        rmd5 = str((item.get("Hashes") or {}).get("md5") or "").lower()
-        if expected_md5 and rmd5:
-            if rmd5 != expected_md5.lower():
-                return False, False, f"MD5 不一致 ({expected_md5[:8]} vs {rmd5[:8]})"
-            return True, True, "大小与 MD5 核验通过"
-        return True, False, "大小核验通过"
+        last_err = "云端未找到目标文件"
+        for attempt in range(3):
+            if attempt > 0:
+                time.sleep(2 * attempt)
+            res = subprocess.run(
+                ["rclone", "--config", conf, "lsjson", target, "--files-only", "--hash-type", "md5", "--retries", "2"],
+                capture_output=True, text=True, timeout=60,
+            )
+            if res.returncode != 0:
+                last_err = f"云端校验读取失败: {res.stderr.strip()[:120]}"
+                continue
+            items = [x for x in json.loads(res.stdout or "[]") if not x.get("IsDir") and x.get("Name") == name]
+            if not items:
+                last_err = "云端未找到目标文件"
+                continue
+            item = items[0]
+            rsize = int(item.get("Size") or -1)
+            if rsize != expected_size:
+                last_err = f"大小不一致 (本地 {expected_size} vs 云端 {rsize})"
+                continue
+            rmd5 = str((item.get("Hashes") or {}).get("md5") or "").lower()
+            if expected_md5 and rmd5:
+                if rmd5 != expected_md5.lower():
+                    return False, False, f"MD5 不一致 ({expected_md5[:8]} vs {rmd5[:8]})"
+                return True, True, "大小与 MD5 核验通过"
+            return True, False, "大小核验通过"
+        return False, False, last_err
     finally:
         try:
             os.unlink(conf)

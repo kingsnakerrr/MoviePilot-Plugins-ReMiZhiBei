@@ -33,7 +33,7 @@ from .dwd_engine import (
 from .runner import get_live_state, is_task_running, start_task, stop_task
 from .self_updater import apply_github_update, check_github_update
 
-PLUGIN_VERSION = "2.0.2"
+PLUGIN_VERSION = "2.0.3"
 
 init_db()
 
@@ -561,6 +561,13 @@ def api_update_check():
 def api_update_apply():
     try:
         plugin_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-        return apply_github_update("gddwdupload", plugin_dir)
+        res = apply_github_update("gddwdupload", plugin_dir)
+        active_files = sum(len(v.get("active_files") or []) for v in get_live_state().values())
+        if active_files > 0:
+            res["message"] = (
+                f"已更新 {res.get('updated_files', 0)} 个文件（页面刷新即生效，不中断当前上传）；"
+                f"检测到有 {active_files} 个文件正在上传，后端代码将在上传空闲后重启 MoviePilot 生效。"
+            )
+        return res
     except Exception as e:
         raise HTTPException(500, f"执行一键更新失败: {e}")

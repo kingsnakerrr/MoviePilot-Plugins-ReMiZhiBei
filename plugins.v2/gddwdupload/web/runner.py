@@ -18,6 +18,7 @@ from .db import (
 from .dwd_engine import (
     compute_md5,
     enqueue_yiyi_scrape,
+    ensure_remote_dir,
     parse_age_seconds,
     prune_empty_parents,
     read_yiyi_status,
@@ -29,6 +30,8 @@ from .dwd_engine import (
 
 _STATE_LOCK = threading.RLock()
 _MEMBER_LOCK = threading.RLock()
+_MKDIR_LOCK = threading.RLock()
+_ENSURED_DIRS: Dict[str, float] = {}
 _ACTIVE_TASKS: Dict[int, Dict[str, Any]] = {}
 _MEMBER_INFLIGHT: Dict[int, int] = {}
 _STOP_EVENTS: Dict[int, threading.Event] = {}
@@ -262,6 +265,17 @@ def _run_task_worker(task_id: int) -> None:
 
                                 def _cb(sp: str, pc: str, _rel=rel):
                                     _set_file_live(task_id, _rel, {"speed": sp, "progress": pc})
+
+                                # Pre-create remote parent folder under lock to prevent GD duplicate directories
+                                remote_rel_full = f"{task['dst_path'].strip('/')}/{rel.strip('/')}".strip("/")
+                                if "/" in remote_rel_full:
+                                    parent_dir = remote_rel_full.rsplit("/", 1)[0]
+                                    dir_key = f"{task['dst_drive_id']}:{parent_dir}"
+                                    with _MKDIR_LOCK:
+                                        now_m = time.monotonic()
+                                        if now_m - _ENSURED_DIRS.get(dir_key, 0.0) > 600:
+                                            ensure_remote_dir(group["key_path"], email, task["dst_drive_id"], parent_dir)
+                                            _ENSURED_DIRS[dir_key] = now_m
 
                                 code, msg = upload_file_dwd(
                                     local_file=full,
