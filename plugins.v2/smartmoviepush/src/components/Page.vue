@@ -412,6 +412,10 @@ watch([historyPeriod, historyDate, historyStatus, historyPageSize], () => {
   }
   if (dialog.value === 'history') { historyPage.value = 1; loadHistory() }
 })
+async function requeueUnimported(recordUid = '') {
+  await runAction('requeue_unimported', { record_uid: recordUid || '' })
+  await loadHistory()
+}
 async function changeHistoryPage(delta) {
   historyPage.value += delta
   await loadHistory()
@@ -1923,6 +1927,7 @@ onUnmounted(() => {
             <VTextField v-model="historySearch" label="搜索影片或 TMDB ID" prepend-inner-icon="mdi-magnify" clearable density="compact" hide-details style="min-width: 220px" />
             <VSelect v-model="historyPageSize" :items="pageSizes" label="每页条数" density="compact" hide-details style="max-width: 140px" />
             <VBtn variant="tonal" :loading="historyBusy" @click="loadHistory">刷新</VBtn>
+            <VBtn v-if="historyStatus === 'unimported' && (historyView.total || 0) > 0" color="warning" variant="tonal" :loading="loading" @click="requeueUnimported()">一键核查并重下全部</VBtn>
           </div>
           <div class="text-caption text-medium-emphasis mb-2">当前列表 {{ historyView.total || 0 }} 条；{{ historySource === 'annual' ? '只显示明确标记为年度方式提交的任务；旧版未记录来源的任务不猜测归属。' : '仅统计本插件提交的任务，含历史归档。' }}默认每页 100 条。待入库＝下载完成、等待 MP 整理；已整理＝MP 已整理、等待上传及 Emby 扫描；已整理未入库＝整理超过 24 小时仍未在 Emby 找到，需排查上传、扫描或匹配情况。</div>
           <VDataTable :headers="historyHeaders" :items="historyView.items || []" :items-per-page="historyPageSize" hide-default-footer density="compact" hover>
@@ -1940,6 +1945,7 @@ onUnmounted(() => {
             </template>
             <template #item.result="{ item }">
               <VChip size="small" :color="historyStatusMeta[item.view_status]?.color || 'secondary'" :title="item.organize_error || ''">{{ historyStatusMeta[item.view_status]?.title || '未知状态' }}</VChip>
+              <VBtn v-if="item.view_status === 'unimported'" size="x-small" color="warning" variant="tonal" class="ml-2" :loading="loading" @click="requeueUnimported(item.record_uid)">核查重下</VBtn>
             </template>
           </VDataTable>
           <div class="d-flex align-center justify-end ga-3 mt-3">

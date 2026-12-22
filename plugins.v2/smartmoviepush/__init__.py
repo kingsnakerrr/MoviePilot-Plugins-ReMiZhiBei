@@ -103,7 +103,7 @@ class SmartMoviePush(_PluginBase):
     plugin_name = "智能下载电影资源_惹咪之北"
     plugin_desc = "基于豆瓣榜单与全分类片库（免登录、防反爬），支持可拖动分组与评分/评价人数筛选，精准映射 TMDB/IMDb 后推送或自动下载。"
     plugin_icon = "Telegram_A.png"
-    plugin_version = "1.2.24"
+    plugin_version = "1.2.25"
     plugin_author = "kingsnakerrr"
     author_url = "https://github.com/kingsnakerrr"
     plugin_config_prefix = "smartmoviepush_"
@@ -506,6 +506,12 @@ class SmartMoviePush(_PluginBase):
                 "name": "每周刷新近5年本地TMDB电影库（更新原片与补漏）",
                 "trigger": CronTrigger.from_crontab("30 4 * * 0", timezone=settings.TZ),
                 "func": self.sync_catalog_recent_job,
+            },
+            {
+                "id": f"{self.__class__.__name__}UnimportedSelfHeal",
+                "name": "每日巡检整理超24h未入库影片并自动核查补下",
+                "trigger": CronTrigger.from_crontab("30 3 * * *", timezone=settings.TZ),
+                "func": self.reconcile_unimported_movies_job,
             },
             {
                 "id": "SmartMoviePushQuotaRecoveryCheckTest",
@@ -3734,6 +3740,160 @@ class SmartMoviePush(_PluginBase):
         return {"success": True, "message": message, "warning": delivery_warning,
                 "data": self._ui_status_data()}
 
+
+    def _api_requeue_unimported(self, payload: dict) -> dict:
+        record_uid = str((payload or {}).get("record_uid") or "").strip()
+        return self.reconcile_unimported_movies_job(record_uid=record_uid, manual=True)
+
+    def reconcile_unimported_movies_job(self, record_uid: str = "", manual: bool = False) -> dict:
+        """核查整理超过 24 小时仍未在 Emby/YiYi 入库的影片：已入库自动转绿，仍在暂存/下载中跳过，确认丢失则自动重新加入队列。"""
+        import os as _os
+        try:
+            # 1. 先实时刷新 Emby/YiYi 核验，把其实已入库的直接更新掉
+            try:
+                self.verify_emby_ingested()
+            except Exception:
+                pass
+
+            now_ts = time.time()
+            cutoff_sec = 0 if manual else 86400
+            pd_rows = self._load_download_history() or []
+            arch_rows = []
+            hist_db = Path(settings.CONFIG_PATH) / "plugins" / self.__class__.__name__ / "download_history.sqlite"
+            if hist_db.is_file():
+                try:
+                    with closing(sqlite3.connect(str(hist_db), timeout=10)) as hcon:
+                        for (pl,) in hcon.execute("SELECT payload FROM history_archive").fetchall():
+                            try:
+                                arch_rows.append(json.loads(pl))
+                            except Exception:
+                                pass
+                except Exception:
+                    pass
+
+            by_uid = {}
+            for r in arch_rows + pd_rows:
+                if not isinstance(r, dict):
+                    continue
+                uid = str(r.get("record_uid") or f"{r.get('tmdb_id')}:{r.get('submitted_at')}")
+                by_uid[uid] = r
+
+            candidates = []
+            for uid, r in by_uid.items():
+                if record_uid and uid != record_uid:
+                    continue
+                if not r.get("organized_at") or r.get("emby_ingested_at"):
+                    continue
+                if not manual and int(r.get("auto_requeue_count") or 0) >= 1:
+                    continue
+                if not manual:
+                    try:
+                        org_dt = datetime.fromisoformat(str(r["organized_at"]).replace("Z", "+00:00"))
+                        age = now_ts - org_dt.timestamp()
+                        if age < cutoff_sec:
+                            continue
+                    except Exception:
+                        continue
+                candidates.append((uid, r))
+
+            if not candidates:
+                return {"success": True, "message": "核查完成：当前没有需要重新下载的未入库影片"}
+
+            # 2. 检查当前活跃下载与本地暂存目录，避免重复下载正在传的影片
+            active_tids = set()
+            try:
+                _, active_rows = self._active_download_snapshot()
+                for ar in active_rows or []:
+                    tid = str(ar.get("tmdb_id") or "").strip()
+                    if tid:
+                        active_tids.add(tid)
+            except Exception:
+                pass
+
+            staging_text = ""
+            staging_root = "/media/mp_guaxiao/movie"
+            if _os.path.isdir(staging_root):
+                try:
+                    parts = []
+                    for _rt, _ds, _fs in _os.walk(staging_root):
+                        if _fs:
+                            parts.append(_rt)
+                            parts.extend(_fs)
+                    staging_text = "\n".join(parts)
+                except Exception:
+                    pass
+
+            queue = self._load_download_queue() or []
+            queued_tids = {str(x.get("tmdb_id") or "") for x in queue if x.get("tmdb_id")}
+            pushed = self.get_data(self._pushed_key)
+            if pushed is None:
+                pushed = []
+
+            requeued_uids = set()
+            requeued_tids = set()
+            new_q_items = []
+            skipped_local = 0
+            now_iso = datetime.now().astimezone().isoformat(timespec="seconds")
+
+            for uid, r in candidates:
+                tid = str(r.get("tmdb_id") or "").strip()
+                if not tid:
+                    continue
+                if tid in active_tids or (staging_text and f"tmdb-{tid}" in staging_text):
+                    skipped_local += 1
+                    continue
+                requeued_uids.add(uid)
+                requeued_tids.add(tid)
+                if tid not in queued_tids:
+                    queued_tids.add(tid)
+                    new_q_items.append({
+                        "key": f"tmdb:{tid}",
+                        "tmdb_id": int(tid) if tid.isdigit() else tid,
+                        "title": r.get("title") or r.get("media_title") or "",
+                        "year": str(r.get("year") or ""),
+                        "source": "random",
+                        "added_at": now_iso,
+                        "retries": 0,
+                        "note": "未入库核查自动补下" if not manual else "手动核查未入库重下",
+                    })
+
+            if new_q_items:
+                queue = new_q_items + queue
+                self.save_data(self._download_queue_key, queue)
+
+            if requeued_tids:
+                if isinstance(pushed, list):
+                    pushed = [x for x in pushed if str(x) not in requeued_tids]
+                elif isinstance(pushed, dict):
+                    for tid in requeued_tids:
+                        pushed.pop(tid, None)
+                self.save_data(self._pushed_key, pushed)
+
+                for row in pd_rows:
+                    if str(row.get("tmdb_id") or "") in requeued_tids and not row.get("emby_ingested_at"):
+                        row["auto_requeue_count"] = int(row.get("auto_requeue_count") or 0) + 1
+                        row["status"] = "requeued"
+                self.save_data(self._download_history_key, pd_rows)
+
+                if hist_db.is_file():
+                    try:
+                        with closing(sqlite3.connect(str(hist_db), timeout=10)) as hcon:
+                            for uid in requeued_uids:
+                                r = by_uid[uid]
+                                r["auto_requeue_count"] = int(r.get("auto_requeue_count") or 0) + 1
+                                r["status"] = "requeued"
+                                hcon.execute("UPDATE history_archive SET payload=? WHERE uid=?", (json.dumps(r, ensure_ascii=False), uid))
+                            hcon.commit()
+                    except Exception:
+                        pass
+
+            msg = f"未入库核查完成：重新加入队列 {len(new_q_items)} 部" + (f"，本地待传/下载中跳过 {skipped_local} 部" if skipped_local else "")
+            self._append_plugin_log("入库自愈", msg)
+            return {"success": True, "message": msg, "data": {"requeued": len(new_q_items), "skipped_local": skipped_local}}
+        except Exception as err:
+            logger.warning(f"未入库自愈巡检异常：{err}")
+            return {"success": False, "message": f"核查异常：{err}"}
+
     def _api_ui_action(self, payload: dict = Body(default={})) -> dict:
         payload = dict(payload or {})
         if not self._valid_access_token(payload.pop("access_token", "")):
@@ -3745,6 +3905,8 @@ class SmartMoviePush(_PluginBase):
             result = self._api_clear_queue(str(payload.get("source") or "all"))
         elif action == "recheck_no_resource":
             result = self._api_recheck_no_resource(payload.get("keys"), str(payload.get("source") or "all"), bypass_subtitle=bool(payload.get("bypass_subtitle")))
+        elif action == "requeue_unimported":
+            result = self._api_requeue_unimported(payload)
         elif action == "remove_no_resource":
             result = self._api_remove_no_resource(payload.get("keys"))
         elif action == "subscribe_new_no_resource":
