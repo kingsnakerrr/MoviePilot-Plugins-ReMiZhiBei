@@ -103,7 +103,7 @@ class SmartMoviePush(_PluginBase):
     plugin_name = "智能下载电影资源_惹咪之北"
     plugin_desc = "基于豆瓣榜单与全分类片库（免登录、防反爬），支持可拖动分组与评分/评价人数筛选，精准映射 TMDB/IMDb 后推送或自动下载。"
     plugin_icon = "Telegram_A.png"
-    plugin_version = "1.2.25"
+    plugin_version = "1.2.26"
     plugin_author = "kingsnakerrr"
     author_url = "https://github.com/kingsnakerrr"
     plugin_config_prefix = "smartmoviepush_"
@@ -361,6 +361,7 @@ class SmartMoviePush(_PluginBase):
             "site_id": self._site_id,
             "site_ids": self._site_ids,
             "excluded_countries": self._excluded_countries,
+                "yiyi_library": self._get_yiyi_library_summary(),
             "queue_pause_threshold": self._queue_pause_threshold,
             "new_count": self._new_count,
             "recent_count": self._recent_count,
@@ -3741,6 +3742,109 @@ class SmartMoviePush(_PluginBase):
                 "data": self._ui_status_data()}
 
 
+
+    _yiyi_lib_cache_mtime: float = 0.0
+    _yiyi_lib_cache_data: Optional[Dict[str, Any]] = None
+
+    def _load_yiyi_library_data(self) -> Dict[str, Any]:
+        lib_path = Path("/media/mp_guaxiao/.gddwd-bridge/yiyi-movie-library.json")
+        if lib_path.is_file():
+            try:
+                st = lib_path.stat()
+                if self._yiyi_lib_cache_data is not None and st.st_mtime == self._yiyi_lib_cache_mtime:
+                    return self._yiyi_lib_cache_data
+                data = json.loads(lib_path.read_text(encoding="utf-8"))
+                self._yiyi_lib_cache_mtime = st.st_mtime
+                self._yiyi_lib_cache_data = data
+                return data
+            except Exception as err:
+                logger.debug(f"读取 YiYi 电影库快照失败：{err}")
+        return {
+            "updated_at": "",
+            "total": 0,
+            "movie_count": 0,
+            "anime_movie_count": 0,
+            "categories": [
+                {"name": "外语电影", "group": "电影", "count": 0},
+                {"name": "华语电影", "group": "电影", "count": 0},
+                {"name": "日韩电影", "group": "电影", "count": 0},
+                {"name": "演唱会", "group": "电影", "count": 0},
+                {"name": "纪录片", "group": "电影", "count": 0},
+                {"name": "动画电影", "group": "动漫电影", "count": 0},
+            ],
+            "items": [],
+        }
+
+    def _get_yiyi_library_summary(self) -> Dict[str, Any]:
+        d = self._load_yiyi_library_data()
+        return {
+            "updated_at": d.get("updated_at") or "",
+            "total": int(d.get("total") or 0),
+            "movie_count": int(d.get("movie_count") or 0),
+            "anime_movie_count": int(d.get("anime_movie_count") or 0),
+            "categories": d.get("categories") or [],
+        }
+
+    def _api_yiyi_library_query(self, payload: dict) -> dict:
+        d = self._load_yiyi_library_data()
+        category = str((payload or {}).get("category") or "all").strip()
+        search = str((payload or {}).get("search") or "").strip().lower()
+        sort_by = str((payload or {}).get("sort") or "release_desc").strip()
+        try:
+            page = max(1, int((payload or {}).get("page") or 1))
+        except (TypeError, ValueError):
+            page = 1
+        try:
+            page_size = max(20, min(200, int((payload or {}).get("page_size") or 100)))
+        except (TypeError, ValueError):
+            page_size = 100
+
+        items = list(d.get("items") or [])
+        if category and category != "all":
+            if category in ("电影", "动漫电影"):
+                items = [x for x in items if x.get("group") == category]
+            else:
+                items = [x for x in items if x.get("category") == category]
+        if search:
+            items = [
+                x for x in items
+                if search in str(x.get("title") or "").lower()
+                or search in str(x.get("file_name") or "").lower()
+                or search == str(x.get("tmdb_id") or "")
+            ]
+
+        if sort_by == "release_asc":
+            items.sort(key=lambda x: (str(x.get("release_date") or "9999-99-99"), str(x.get("title") or "")))
+        elif sort_by == "size_desc":
+            items.sort(key=lambda x: (-int(x.get("size_bytes") or 0), str(x.get("title") or "")))
+        else:
+            items.sort(key=lambda x: (str(x.get("release_date") or ""), int(x.get("year") or 0)), reverse=True)
+
+        total = len(items)
+        pages = max(1, (total + page_size - 1) // page_size)
+        if page > pages:
+            page = pages
+        start = (page - 1) * page_size
+        page_items = items[start : start + page_size]
+
+        return {
+            "success": True,
+            "data": {
+                "items": page_items,
+                "total": total,
+                "page": page,
+                "page_size": page_size,
+                "pages": pages,
+                "summary": {
+                    "updated_at": d.get("updated_at") or "",
+                    "total": int(d.get("total") or 0),
+                    "movie_count": int(d.get("movie_count") or 0),
+                    "anime_movie_count": int(d.get("anime_movie_count") or 0),
+                    "categories": d.get("categories") or [],
+                },
+            },
+        }
+
     def _api_requeue_unimported(self, payload: dict) -> dict:
         record_uid = str((payload or {}).get("record_uid") or "").strip()
         return self.reconcile_unimported_movies_job(record_uid=record_uid, manual=True)
@@ -3905,6 +4009,8 @@ class SmartMoviePush(_PluginBase):
             result = self._api_clear_queue(str(payload.get("source") or "all"))
         elif action == "recheck_no_resource":
             result = self._api_recheck_no_resource(payload.get("keys"), str(payload.get("source") or "all"), bypass_subtitle=bool(payload.get("bypass_subtitle")))
+        elif action == "yiyi_library_query":
+            return self._api_yiyi_library_query(payload)
         elif action == "requeue_unimported":
             result = self._api_requeue_unimported(payload)
         elif action == "remove_no_resource":

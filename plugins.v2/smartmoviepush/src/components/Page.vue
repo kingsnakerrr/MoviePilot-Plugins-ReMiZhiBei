@@ -412,6 +412,62 @@ watch([historyPeriod, historyDate, historyStatus, historyPageSize], () => {
   }
   if (dialog.value === 'history') { historyPage.value = 1; loadHistory() }
 })
+const yiyiLibCategory = ref('all')
+const yiyiLibSearch = ref('')
+const yiyiLibSort = ref('release_desc')
+const yiyiLibPage = ref(1)
+const yiyiLibPageSize = ref(100)
+const yiyiLibBusy = ref(false)
+const yiyiLibView = ref({ items: [], total: 0, page: 1, page_size: 100, pages: 1, summary: {} })
+const yiyiLibHeaders = [
+  { title: '电影名称', key: 'title', sortable: false },
+  { title: '分类', key: 'category', sortable: false, width: 110 },
+  { title: '上映日期', key: 'release_date', sortable: false, width: 125 },
+  { title: '文件大小', key: 'size_bytes', sortable: false, width: 115 },
+]
+function formatFileSizeBytes(bytes) {
+  const b = Number(bytes || 0)
+  if (!b) return '-'
+  const units = ['B', 'KB', 'MB', 'GB', 'TB']
+  let i = 0, v = b
+  while (v >= 1024 && i < units.length - 1) { v /= 1024; i++ }
+  return `${v.toFixed(i >= 3 ? 2 : 1)} ${units[i]}`
+}
+async function loadYiyiLibrary(resetPage = false) {
+  if (!accessToken.value) return
+  if (resetPage) yiyiLibPage.value = 1
+  yiyiLibBusy.value = true
+  try {
+    const response = await props.api.post('plugin/SmartMoviePush/ui_action', {
+      action: 'yiyi_library_query',
+      access_token: accessToken.value,
+      category: yiyiLibCategory.value || 'all',
+      search: yiyiLibSearch.value || '',
+      sort: yiyiLibSort.value || 'release_desc',
+      page: yiyiLibPage.value,
+      page_size: yiyiLibPageSize.value,
+    })
+    const body = envelope(response)
+    if (body?.success && body?.data) yiyiLibView.value = body.data
+  } finally {
+    yiyiLibBusy.value = false
+  }
+}
+function openYiyiLibrary() {
+  dialog.value = 'yiyi_library'
+  loadYiyiLibrary(true)
+}
+let yiyiSearchTimer = 0
+function onYiyiSearchInput() {
+  window.clearTimeout(yiyiSearchTimer)
+  yiyiSearchTimer = window.setTimeout(() => loadYiyiLibrary(true), 250)
+}
+function changeYiyiLibPage(delta) {
+  const next = Math.max(1, Math.min(yiyiLibView.value.pages || 1, yiyiLibPage.value + delta))
+  if (next === yiyiLibPage.value) return
+  yiyiLibPage.value = next
+  loadYiyiLibrary(false)
+}
 async function requeueUnimported(recordUid = '') {
   await runAction('requeue_unimported', { record_uid: recordUid || '' })
   await loadHistory()
@@ -1600,6 +1656,18 @@ onUnmounted(() => {
           <div class="d-flex align-center justify-space-between"><div><div class="text-caption">选片分组与排序（豆瓣）</div><div class="text-subtitle-1 font-weight-bold mt-1">{{ activeBucketSummary }}</div><div class="text-caption mt-1">拖动调整顺序 · 独立设评分/人数</div></div><VIcon icon="mdi-tune-variant" /></div>
         </VCard>
       </div>
+      <div class="status-item">
+        <VCard variant="tonal" color="success" class="pa-4 h-100 list-card status-card" @click="openYiyiLibrary">
+          <div class="d-flex align-center justify-space-between">
+            <div>
+              <div class="text-caption">YiYi 媒体库</div>
+              <div class="text-h6 font-weight-bold">{{ summary.yiyi_library?.total || 0 }}</div>
+              <div class="text-caption mt-1">电影 {{ summary.yiyi_library?.movie_count || 0 }} · 动漫电影 {{ summary.yiyi_library?.anime_movie_count || 0 }}</div>
+            </div>
+            <VIcon icon="mdi-chevron-right" />
+          </div>
+        </VCard>
+      </div>
       <div class="status-item disk-guard-item">
       <VCard variant="tonal" :color="diskGuard.active ? 'error' : 'success'" class="pa-3 h-100 disk-guard-card">
         <div class="d-flex align-center justify-space-between ga-2 mb-2">
@@ -1911,6 +1979,48 @@ onUnmounted(() => {
               </div>
             </template>
           </VDataTable>
+        </VCardText>
+      </VCard>
+      <VCard v-else-if="dialog === 'yiyi_library'" class="history-dialog" title="YiYiMedia 实时电影库">
+        <VDialogCloseBtn @click="dialog = ''" />
+        <VCardText>
+          <VTabs v-model="yiyiLibCategory" show-arrows class="mb-3" @update:model-value="loadYiyiLibrary(true)">
+            <VTab value="all">全部 {{ yiyiLibView.summary?.total ?? summary.yiyi_library?.total ?? 0 }}</VTab>
+            <VTab v-for="cat in (yiyiLibView.summary?.categories || summary.yiyi_library?.categories || [])" :key="cat.name" :value="cat.name">
+              {{ cat.name }} {{ cat.count }}
+            </VTab>
+          </VTabs>
+          <div class="d-flex flex-wrap align-center ga-2 mb-3">
+            <VTextField v-model="yiyiLibSearch" label="搜索电影名称 / 文件名 / TMDB ID" prepend-inner-icon="mdi-magnify" clearable density="compact" hide-details style="min-width: 240px; flex: 1;" @update:model-value="onYiyiSearchInput" />
+            <VSelect v-model="yiyiLibSort" :items="[{ title: '上映日期（新→旧）', value: 'release_desc' }, { title: '上映日期（旧→新）', value: 'release_asc' }, { title: '文件大小（大→小）', value: 'size_desc' }]" item-title="title" item-value="value" label="排序" density="compact" hide-details style="max-width: 185px" @update:model-value="loadYiyiLibrary(true)" />
+            <VBtn variant="tonal" :loading="yiyiLibBusy" @click="loadYiyiLibrary(false)">刷新</VBtn>
+          </div>
+          <div class="text-caption text-medium-emphasis mb-2">
+            实时同步 YiYiMedia（每分钟自动更新）· 电影 {{ yiyiLibView.summary?.movie_count ?? summary.yiyi_library?.movie_count ?? 0 }} 部 · 动漫电影 {{ yiyiLibView.summary?.anime_movie_count ?? summary.yiyi_library?.anime_movie_count ?? 0 }} 部 · 当前匹配 {{ yiyiLibView.total || 0 }} 部（每页 100 部）
+            <span v-if="yiyiLibView.summary?.updated_at"> · 同步于 {{ yiyiLibView.summary.updated_at }}</span>
+          </div>
+          <VDataTable :headers="yiyiLibHeaders" :items="yiyiLibView.items || []" :items-per-page="yiyiLibPageSize" hide-default-footer density="compact" hover>
+            <template #item.title="{ item }">
+              <div>
+                <div class="font-weight-medium">{{ item.title }}</div>
+                <div class="text-caption text-medium-emphasis text-truncate" style="max-width: 520px;" :title="item.file_name">{{ item.file_name }}</div>
+              </div>
+            </template>
+            <template #item.category="{ item }">
+              <VChip size="x-small" :color="item.group === '动漫电影' ? 'info' : 'primary'" variant="tonal">{{ item.category }}</VChip>
+            </template>
+            <template #item.release_date="{ item }">
+              <span class="text-no-wrap">{{ item.release_date || (item.year ? String(item.year) : '-') }}</span>
+            </template>
+            <template #item.size_bytes="{ item }">
+              <span class="text-no-wrap">{{ formatFileSizeBytes(item.size_bytes) }}</span>
+            </template>
+          </VDataTable>
+          <div class="d-flex align-center justify-end ga-3 mt-3">
+            <span class="text-caption">第 {{ yiyiLibView.page || 1 }} / {{ yiyiLibView.pages || 1 }} 页（共 {{ yiyiLibView.total || 0 }} 部）</span>
+            <VBtn size="small" variant="tonal" :disabled="yiyiLibBusy || yiyiLibPage <= 1" @click="changeYiyiLibPage(-1)">上一页</VBtn>
+            <VBtn size="small" variant="tonal" :disabled="yiyiLibBusy || yiyiLibPage >= (yiyiLibView.pages || 1)" @click="changeYiyiLibPage(1)">下一页</VBtn>
+          </div>
         </VCardText>
       </VCard>
       <VCard v-else-if="dialog === 'history'" class="history-dialog" :title="historySource === 'annual' ? '年度下载记录' : historySource === 'non_annual' ? '随机/其他下载记录' : '全部下载记录'">
