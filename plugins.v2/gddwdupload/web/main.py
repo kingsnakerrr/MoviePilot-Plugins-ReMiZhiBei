@@ -394,7 +394,7 @@ def api_create_task(payload: Dict[str, Any] = Body(...)):
                 int(payload.get("transfers") or 5),
                 str(payload.get("chunk_size") or "128M"),
                 str(payload.get("min_age") or "30s"),
-                str(payload.get("bwlimit") or "").strip(),
+                str(payload.get("bwlimit") if "bwlimit" in payload else "40M").strip(),
                 1 if payload.get("watch_enabled", True) else 0,
                 max(15, int(payload.get("watch_interval") or 60)),
                 1 if payload.get("enabled", True) else 0,
