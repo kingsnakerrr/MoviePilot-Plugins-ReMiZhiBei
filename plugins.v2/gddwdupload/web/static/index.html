@@ -323,7 +323,7 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--primary)
       <label class="fld">同时上传电影数 (默认 5，范围 1~16)<input id="t-transfers" type="number" min="1" max="16" value="5"></label>
       <label class="fld">分片大小 (推荐 128M)<input id="t-chunk" value="128M"></label>
       <label class="fld">文件静置时间 (min_age)<input id="t-age" value="30s"></label>
-      <label class="fld">单文件限速 (默认 40M，留空不限)<input id="t-bw" value="40M" placeholder="留空不限，如 40M"></label>
+      <label class="fld">单文件限速 (MB/s，默认 40，0 或留空不限)<input id="t-bw" type="number" min="0" step="1" value="40" placeholder="0 或留空不限"></label>
       <label class="fld">自动监控轮询间隔 (秒)<input id="t-interval" type="number" value="60"></label>
       <label class="fld">自动监控开关<select id="t-watch"><option value="1">开启</option><option value="0">关闭</option></select></label>
       <label class="fld form-full">任务启用状态<select id="t-enabled"><option value="1">启用</option><option value="0">停用</option></select></label>
@@ -532,7 +532,7 @@ function renderTasksHtml(tasks, compact=false){
     <th>任务名称</th><th>路径映射</th><th>通道策略</th><th>累计上传</th><th>状态 / 最新信息</th><th>操作</th>
   </tr></thead><tbody>
     ${tasks.map(t => `<tr>
-      <td><strong>${esc(t.name)}</strong><div class="muted" style="font-size:12px;">${esc(t.group_name || '未绑群组')} · 并发 ${t.transfers || 5}${t.bwlimit ? ' · 限速 ' + esc(t.bwlimit) + '/文件' : ''} · ${esc(t.mode)} ${t.yiyi_scrape_enabled?'· YiYi刮削':''}</div></td>
+      <td><strong>${esc(t.name)}</strong><div class="muted" style="font-size:12px;">${esc(t.group_name || '未绑群组')} · 并发 ${t.transfers || 5}${t.bwlimit ? ' · 限速 ' + esc(String(t.bwlimit).replace(/[^0-9.]/g, '') || t.bwlimit) + ' MB/s' : ''} · ${esc(t.mode)} ${t.yiyi_scrape_enabled?'· YiYi刮削':''}</div></td>
       <td class="mono" style="font-size:12px;"><div>${esc(t.local_path)}</div><div class="muted">→ ${esc(t.dst_drive_name)}/${esc(t.dst_path)}</div></td>
       <td>${channelBadge(t.channel_mode)}</td>
       <td class="mono">${t.total_uploaded_files} 个<div class="muted">${fmtBytes(t.total_uploaded_bytes)}</div></td>
@@ -812,7 +812,7 @@ function openTaskModal(taskId=null){
     document.getElementById('t-transfers').value = t.transfers || 3;
     document.getElementById('t-chunk').value = t.chunk_size;
     document.getElementById('t-age').value = t.min_age;
-    document.getElementById('t-bw').value = t.bwlimit;
+    document.getElementById('t-bw').value = String(t.bwlimit || '').replace(/[^0-9.]/g, '');
     document.getElementById('t-interval').value = t.watch_interval;
     document.getElementById('t-watch').value = t.watch_enabled ? '1' : '0';
     document.getElementById('t-enabled').value = t.enabled ? '1' : '0';
@@ -829,7 +829,7 @@ function openTaskModal(taskId=null){
     document.getElementById('t-scrape').value = '1';
     document.getElementById('t-transfers').value = '5';
     document.getElementById('t-chunk').value = '128M';
-    document.getElementById('t-bw').value = '40M';
+    document.getElementById('t-bw').value = '40';
     document.getElementById('t-age').value = '30s';
     document.getElementById('t-bw').value = '';
     document.getElementById('t-interval').value = '60';

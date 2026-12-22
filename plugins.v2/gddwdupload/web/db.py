@@ -87,7 +87,7 @@ def init_db() -> None:
                 transfers INTEGER NOT NULL DEFAULT 5,
                 chunk_size TEXT NOT NULL DEFAULT '128M',
                 min_age TEXT NOT NULL DEFAULT '30s',
-                bwlimit TEXT NOT NULL DEFAULT '40M',
+                bwlimit TEXT NOT NULL DEFAULT '40',
                 watch_enabled INTEGER NOT NULL DEFAULT 1,
                 watch_interval INTEGER NOT NULL DEFAULT 60,
                 enabled INTEGER NOT NULL DEFAULT 1,

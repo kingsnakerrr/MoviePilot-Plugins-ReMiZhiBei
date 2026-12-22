@@ -396,8 +396,16 @@ def upload_file_dwd(
         "--stats", "2s", "--stats-one-line", "-v",
         "--retries", "3", "--low-level-retries", "5",
     ]
-    if bwlimit and bwlimit.strip():
-        cmd += ["--bwlimit", bwlimit.strip()]
+    raw_bw = str(bwlimit or "").strip()
+    if raw_bw:
+        low_bw = raw_bw.lower().replace("mb/s", "").replace("m/s", "").replace("mib/s", "").strip()
+        if low_bw.endswith("m") and low_bw[:-1].replace(".", "", 1).isdigit():
+            low_bw = low_bw[:-1]
+        if low_bw.replace(".", "", 1).isdigit():
+            if float(low_bw) > 0:
+                cmd += ["--bwlimit", f"{low_bw}M"]
+        else:
+            cmd += ["--bwlimit", raw_bw]
 
     err_lines: List[str] = []
     proc = None

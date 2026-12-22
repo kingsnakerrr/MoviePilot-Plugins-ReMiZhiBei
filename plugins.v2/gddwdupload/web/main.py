@@ -365,6 +365,21 @@ def api_list_tasks():
     return {"items": items}
 
 
+def _norm_bwlimit_mb(val, default="40"):
+    s = str(default if val is None else val).strip()
+    if not s:
+        return ""
+    s = s.lower().replace("mb/s", "").replace("m/s", "").replace("mib/s", "").strip()
+    if s.endswith("m") and s[:-1].replace(".", "", 1).isdigit():
+        s = s[:-1]
+    if s.replace(".", "", 1).isdigit():
+        num = float(s)
+        if num <= 0:
+            return ""
+        return str(int(num)) if num.is_integer() else str(num)
+    return s
+
+
 @app.post("/api/tasks")
 def api_create_task(payload: Dict[str, Any] = Body(...)):
     name = str(payload.get("name") or "").strip()
@@ -394,7 +409,7 @@ def api_create_task(payload: Dict[str, Any] = Body(...)):
                 int(payload.get("transfers") or 5),
                 str(payload.get("chunk_size") or "128M"),
                 str(payload.get("min_age") or "30s"),
-                str(payload.get("bwlimit") if "bwlimit" in payload else "40M").strip(),
+                _norm_bwlimit_mb(payload.get("bwlimit") if "bwlimit" in payload else "40", default="40"),
                 1 if payload.get("watch_enabled", True) else 0,
                 max(15, int(payload.get("watch_interval") or 60)),
                 1 if payload.get("enabled", True) else 0,
@@ -432,7 +447,7 @@ def api_update_task(task_id: int, payload: Dict[str, Any] = Body(...)):
                 int(payload.get("transfers", t["transfers"]) or 3),
                 str(payload.get("chunk_size", t["chunk_size"]) or "64M"),
                 str(payload.get("min_age", t["min_age"]) or "30s"),
-                str(payload.get("bwlimit", t["bwlimit"]) or "").strip(),
+                _norm_bwlimit_mb(payload.get("bwlimit", t["bwlimit"]), default=""),
                 1 if payload.get("watch_enabled", t["watch_enabled"]) else 0,
                 max(15, int(payload.get("watch_interval", t["watch_interval"]) or 60)),
                 1 if payload.get("enabled", t["enabled"]) else 0,
