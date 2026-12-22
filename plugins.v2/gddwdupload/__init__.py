@@ -20,7 +20,7 @@ class GdDwdUpload(_PluginBase):
     plugin_name = "DWD群组上传_惹咪之北"
     plugin_desc = "Google Drive 域级委派(DWD)群组上传 + YiYiMedia 原生双通道联动与增量刮削控制台（仅限 MP 插件页免密直达）。"
     plugin_icon = "https://rclone.org/img/rclone-32x32.png"
-    plugin_version = "2.0.3"
+    plugin_version = "2.0.4"
     plugin_author = "kingsnakerrr"
     author_url = "https://github.com/kingsnakerrr/MoviePilot-Plugins-ReMiZhiBei"
     plugin_config_prefix = "gddwdupload_"

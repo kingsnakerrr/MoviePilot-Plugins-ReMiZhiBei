@@ -391,10 +391,10 @@ def upload_file_dwd(
     remote_rel = f"{dst_path.strip('/')}/{rel_path.strip('/')}".strip("/")
     cmd = [
         "rclone", "--config", conf, "copyto", local_file, f"gd:{remote_rel}",
-        "--drive-chunk-size", chunk_size or "64M",
+        "--drive-chunk-size", chunk_size or "128M",
+        "--tpslimit", "8", "--tpslimit-burst", "8",
         "--stats", "2s", "--stats-one-line", "-v",
-        "--retries", "2", "--low-level-retries", "3",
-        "--drive-stop-on-upload-limit",
+        "--retries", "3", "--low-level-retries", "5",
     ]
     if bwlimit and bwlimit.strip():
         cmd += ["--bwlimit", bwlimit.strip()]
@@ -431,6 +431,8 @@ def upload_file_dwd(
         rc = proc.wait()
         if rc == 0:
             return "ok", "上传完成"
+        if rc in (-15, -9, 143, 137) or stop_event.is_set():
+            return "stopped", "进程收到停止信号（容器重启或手动停止）"
         joined = " | ".join(err_lines[-4:])
         if any(p.lower() in joined.lower() for p in QUOTA_PATTERNS):
             return "quota", f"成员 {impersonate} 触发限流/配额上限: {joined[:200]}"

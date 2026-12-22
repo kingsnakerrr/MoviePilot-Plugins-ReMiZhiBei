@@ -86,7 +86,7 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--primary)
   <div class="topbar">
     <div class="brand">
       <h1>🚀 DWD 群组上传 · 惹咪之北</h1>
-      <span class="badge purple" style="cursor:pointer;" title="点击检查并更新到 GitHub 最新版" onclick="openUpdateModal()">v2.0.3 · 检查更新</span>
+      <span class="badge purple" style="cursor:pointer;" title="点击检查并更新到 GitHub 最新版" onclick="openUpdateModal()">v2.0.4 · 检查更新</span>
       <span class="badge green">独立端口免密安全会话</span>
     </div>
     <div class="tabs">
@@ -320,8 +320,8 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--primary)
         <select id="t-scrape"><option value="1">开启（推荐）</option><option value="0">关闭</option></select>
       </label>
 
-      <label class="fld">同时上传文件数 (并发 1~16)<input id="t-transfers" type="number" min="1" max="16" value="3"></label>
-      <label class="fld">分片大小 (chunk_size)<input id="t-chunk" value="64M"></label>
+      <label class="fld">同时上传电影数 (默认 5，范围 1~16)<input id="t-transfers" type="number" min="1" max="16" value="5"></label>
+      <label class="fld">分片大小 (推荐 128M)<input id="t-chunk" value="128M"></label>
       <label class="fld">文件静置时间 (min_age)<input id="t-age" value="30s"></label>
       <label class="fld">限速 (留空不限，如 80M)<input id="t-bw" placeholder="留空不限"></label>
       <label class="fld">自动监控轮询间隔 (秒)<input id="t-interval" type="number" value="60"></label>
@@ -585,7 +585,7 @@ function renderGroups(groups){
         ${(g.members || []).map(m => `<tr>
           <td class="mono">${esc(m.email)}</td>
           <td class="mono">${m.used_24h_gb} / ${m.limit_gb} GB (${m.used_24h_files} 个)</td>
-          <td>${!m.enabled ? '<span class="badge">停用</span>' : m.status === 'cooling' ? `<span class="badge amber">冷却 ${Math.ceil(m.cooldown_left_sec/60)}m</span>` : '<span class="badge green">就绪</span>'}</td>
+          <td>${!m.enabled ? '<span class="badge">停用</span>' : m.status === 'cooling' ? `<span class="badge amber">冷却 ${Math.ceil(m.cooldown_left_sec/60)}m${m.consecutive_403 ? ` (第${m.consecutive_403}次)` : ''}</span>` : '<span class="badge green">就绪</span>'}</td>
           <td class="muted" style="font-size:12px;">${m.last_test_ok === 1 ? '<span class="badge green">通过</span> ' + esc(m.last_tested_at) : m.last_test_ok === 0 ? `<span class="badge red">失败</span> ${esc(m.last_error)}` : '未测试'}</td>
           <td>
             <div class="row">
@@ -827,8 +827,8 @@ function openTaskModal(taskId=null){
     document.getElementById('t-mode').value = 'move';
     document.getElementById('t-yiyi-mount').value = '/media/yiyi/movie';
     document.getElementById('t-scrape').value = '1';
-    document.getElementById('t-transfers').value = '3';
-    document.getElementById('t-chunk').value = '64M';
+    document.getElementById('t-transfers').value = '5';
+    document.getElementById('t-chunk').value = '128M';
     document.getElementById('t-age').value = '30s';
     document.getElementById('t-bw').value = '';
     document.getElementById('t-interval').value = '60';

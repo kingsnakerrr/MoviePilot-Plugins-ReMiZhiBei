@@ -176,7 +176,7 @@ def _run_task_worker(task_id: int) -> None:
         mode = task.get("mode") or "move"
         channel_mode = task.get("channel_mode") or "dwd_first"
         group_id = task.get("group_id")
-        max_workers = max(1, min(16, int(task.get("transfers") or 3)))
+        max_workers = max(1, min(16, int(task.get("transfers") or 5)))
 
         _set_live(
             task_id,
@@ -285,7 +285,7 @@ def _run_task_worker(task_id: int) -> None:
                                     impersonate=email,
                                     drive_id=task["dst_drive_id"],
                                     dst_path=task["dst_path"],
-                                    chunk_size=task.get("chunk_size") or "64M",
+                                    chunk_size=task.get("chunk_size") or "128M",
                                     bwlimit=task.get("bwlimit") or "",
                                     stop_event=stop_ev,
                                     progress_cb=_cb,
@@ -293,8 +293,8 @@ def _run_task_worker(task_id: int) -> None:
                                 if code == "stopped":
                                     return
                                 if code == "quota":
-                                    mark_member_cooling(member["id"], float(group.get("cooldown_hours") or 24.0), msg)
-                                    add_transfer_log(task_id, tname, rel, size, "dwd", email, "failed", False, "", msg)
+                                    cool_mins = mark_member_cooling(member["id"], msg)
+                                    add_transfer_log(task_id, tname, rel, size, "dwd", email, "failed", False, "", f"{msg}（阶梯冷却 {cool_mins} 分钟）")
                                     continue
                                 if code != "ok":
                                     last_err = msg

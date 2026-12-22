@@ -55,6 +55,7 @@ def init_db() -> None:
                 enabled INTEGER NOT NULL DEFAULT 1,
                 status TEXT NOT NULL DEFAULT 'ready',
                 cooldown_until REAL NOT NULL DEFAULT 0,
+                consecutive_403 INTEGER NOT NULL DEFAULT 0,
                 last_error TEXT NOT NULL DEFAULT '',
                 last_tested_at TEXT NOT NULL DEFAULT '',
                 last_test_ok INTEGER NOT NULL DEFAULT -1,
@@ -83,8 +84,8 @@ def init_db() -> None:
                 channel_mode TEXT NOT NULL DEFAULT 'dwd_first',
                 yiyi_mount_path TEXT NOT NULL DEFAULT '',
                 yiyi_scrape_enabled INTEGER NOT NULL DEFAULT 1,
-                transfers INTEGER NOT NULL DEFAULT 3,
-                chunk_size TEXT NOT NULL DEFAULT '64M',
+                transfers INTEGER NOT NULL DEFAULT 5,
+                chunk_size TEXT NOT NULL DEFAULT '128M',
                 min_age TEXT NOT NULL DEFAULT '30s',
                 bwlimit TEXT NOT NULL DEFAULT '',
                 watch_enabled INTEGER NOT NULL DEFAULT 1,
@@ -119,6 +120,10 @@ def init_db() -> None:
                 value TEXT NOT NULL
             );
         """)
+        # Schema migration for existing DBs
+        cols = {r["name"] for r in con.execute("PRAGMA table_info(dwd_members)").fetchall()}
+        if "consecutive_403" not in cols:
+            con.execute("ALTER TABLE dwd_members ADD COLUMN consecutive_403 INTEGER NOT NULL DEFAULT 0")
 
 
 def get_max_concurrent_tasks() -> int:
@@ -205,17 +210,32 @@ def record_member_usage(member_id: int, nbytes: int) -> None:
             "INSERT INTO dwd_usage(member_id, bytes, files, recorded_at) VALUES(?, ?, 1, ?)",
             (member_id, int(nbytes), time.time()),
         )
+        con.execute(
+            "UPDATE dwd_members SET consecutive_403=0, last_error='' WHERE id=?",
+            (member_id,),
+        )
         # Prune usage older than 7 days
         con.execute("DELETE FROM dwd_usage WHERE recorded_at < ?", (time.time() - 7 * 86400,))
 
 
-def mark_member_cooling(member_id: int, hours: float, err: str) -> None:
-    until = time.time() + max(0.5, float(hours)) * 3600.0
+# Custom 403/429 stepped cooldown ladder (in minutes):
+# 1st=15m, 2nd=30m, 3rd=60m(1h), 4th=360m(6h), 5th=360m(6h), 6th=360m(6h), 7th+=60m(1h)
+COOLDOWN_LADDER_MINUTES = (15, 30, 60, 360, 360, 360, 60)
+
+
+def mark_member_cooling(member_id: int, err: str) -> int:
+    """Apply stepped cooldown and return cooldown minutes."""
     with get_conn() as con:
+        row = con.execute("SELECT consecutive_403 FROM dwd_members WHERE id=?", (member_id,)).fetchone()
+        cnt = int((row["consecutive_403"] if row else 0) or 0) + 1
+        idx = min(cnt - 1, len(COOLDOWN_LADDER_MINUTES) - 1)
+        mins = COOLDOWN_LADDER_MINUTES[idx]
+        until = time.time() + mins * 60.0
         con.execute(
-            "UPDATE dwd_members SET status='cooling', cooldown_until=?, last_error=? WHERE id=?",
-            (until, err[:300], member_id),
+            "UPDATE dwd_members SET status='cooling', cooldown_until=?, consecutive_403=?, last_error=? WHERE id=?",
+            (until, cnt, err[:300], member_id),
         )
+    return mins
 
 
 def list_tasks() -> List[Dict[str, Any]]:

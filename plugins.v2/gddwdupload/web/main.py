@@ -33,7 +33,7 @@ from .dwd_engine import (
 from .runner import get_live_state, is_task_running, start_task, stop_task
 from .self_updater import apply_github_update, check_github_update
 
-PLUGIN_VERSION = "2.0.3"
+PLUGIN_VERSION = "2.0.4"
 
 init_db()
 
@@ -273,7 +273,7 @@ def api_update_member(member_id: int, payload: Dict[str, Any] = Body(...)):
         enabled = 1 if payload.get("enabled", row["enabled"]) else 0
         if payload.get("clear_cooldown"):
             con.execute(
-                "UPDATE dwd_members SET enabled=?, status='ready', cooldown_until=0, last_error='' WHERE id=?",
+                "UPDATE dwd_members SET enabled=?, status='ready', cooldown_until=0, consecutive_403=0, last_error='' WHERE id=?",
                 (enabled, member_id),
             )
         else:
@@ -391,8 +391,8 @@ def api_create_task(payload: Dict[str, Any] = Body(...)):
                 str(payload.get("channel_mode") or "dwd_first"),
                 str(payload.get("yiyi_mount_path") or "").strip(),
                 1 if payload.get("yiyi_scrape_enabled", True) else 0,
-                int(payload.get("transfers") or 3),
-                str(payload.get("chunk_size") or "64M"),
+                int(payload.get("transfers") or 5),
+                str(payload.get("chunk_size") or "128M"),
                 str(payload.get("min_age") or "30s"),
                 str(payload.get("bwlimit") or "").strip(),
                 1 if payload.get("watch_enabled", True) else 0,
