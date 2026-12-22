@@ -103,7 +103,7 @@ class SmartMoviePush(_PluginBase):
     plugin_name = "智能下载电影资源_惹咪之北"
     plugin_desc = "基于豆瓣榜单与全分类片库（免登录、防反爬），支持可拖动分组与评分/评价人数筛选，精准映射 TMDB/IMDb 后推送或自动下载。"
     plugin_icon = "Telegram_A.png"
-    plugin_version = "1.2.26"
+    plugin_version = "1.2.27"
     plugin_author = "kingsnakerrr"
     author_url = "https://github.com/kingsnakerrr"
     plugin_config_prefix = "smartmoviepush_"
@@ -361,7 +361,6 @@ class SmartMoviePush(_PluginBase):
             "site_id": self._site_id,
             "site_ids": self._site_ids,
             "excluded_countries": self._excluded_countries,
-                "yiyi_library": self._get_yiyi_library_summary(),
             "queue_pause_threshold": self._queue_pause_threshold,
             "new_count": self._new_count,
             "recent_count": self._recent_count,
@@ -3106,6 +3105,7 @@ class SmartMoviePush(_PluginBase):
                 "test_limit": self._test_limit,
                 "site_ids": self._site_ids,
                 "excluded_countries": self._excluded_countries,
+                "yiyi_library": self._get_yiyi_library_summary(),
                 "queue_pause_threshold": self._queue_pause_threshold,
                 "country_options": ["印度", "伊朗", "泰国", "土耳其", "俄罗斯", "巴西", "墨西哥", "西班牙", "意大利", "法国", "德国", "日本", "韩国", "英国", "美国", "中国大陆", "中国香港", "中国台湾"],
                 "site_options": self._site_options(),
@@ -3782,7 +3782,7 @@ class SmartMoviePush(_PluginBase):
             "total": int(d.get("total") or 0),
             "movie_count": int(d.get("movie_count") or 0),
             "anime_movie_count": int(d.get("anime_movie_count") or 0),
-            "categories": d.get("categories") or [],
+            "categories": [c for c in (d.get("categories") or []) if int(c.get("count") or 0) > 0],
         }
 
     def _api_yiyi_library_query(self, payload: dict) -> dict:
@@ -3840,7 +3840,7 @@ class SmartMoviePush(_PluginBase):
                     "total": int(d.get("total") or 0),
                     "movie_count": int(d.get("movie_count") or 0),
                     "anime_movie_count": int(d.get("anime_movie_count") or 0),
-                    "categories": d.get("categories") or [],
+                    "categories": [c for c in (d.get("categories") or []) if int(c.get("count") or 0) > 0],
                 },
             },
         }

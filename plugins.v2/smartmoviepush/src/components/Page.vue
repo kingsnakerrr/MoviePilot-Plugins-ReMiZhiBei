@@ -1662,7 +1662,6 @@ onUnmounted(() => {
             <div>
               <div class="text-caption">YiYi 媒体库</div>
               <div class="text-h6 font-weight-bold">{{ summary.yiyi_library?.total || 0 }}</div>
-              <div class="text-caption mt-1">电影 {{ summary.yiyi_library?.movie_count || 0 }} · 动漫电影 {{ summary.yiyi_library?.anime_movie_count || 0 }}</div>
             </div>
             <VIcon icon="mdi-chevron-right" />
           </div>
@@ -2001,9 +2000,8 @@ onUnmounted(() => {
           </div>
           <VDataTable :headers="yiyiLibHeaders" :items="yiyiLibView.items || []" :items-per-page="yiyiLibPageSize" hide-default-footer density="compact" hover>
             <template #item.title="{ item }">
-              <div>
-                <div class="font-weight-medium">{{ item.title }}</div>
-                <div class="text-caption text-medium-emphasis text-truncate" style="max-width: 520px;" :title="item.file_name">{{ item.file_name }}</div>
+              <div class="font-weight-medium text-truncate" style="max-width: 520px;" :title="item.file_name || item.title">
+                {{ item.year && !String(item.title || '').includes(`(${item.year})`) ? `${item.title} (${item.year})` : item.title }}
               </div>
             </template>
             <template #item.category="{ item }">
